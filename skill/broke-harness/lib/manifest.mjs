@@ -58,7 +58,11 @@ export async function preview(root, input, { update = false } = {}) {
   const context = previous?.context ?? { sources: profile.sources.map(s => ({ path: s.path })), pathOwnership: profile.pathOwnership, commands: initialCommands, documentation: profile.documentation };
   const files = await render(config, previous && input === undefined ? null : { ...profile, ...context });
   if (previous && configText !== null && input === undefined) files.set('broke-harness.config.json', configText);
-  const mutableFiles = previous?.mutableFiles ?? [...new Set([...config.project.documentation.map(f => f.path), ...config.project.scaffold.map(f => f.path), '.broke-harness/PROJECT.md', ...(!profile.documentation.includes('docs/INDEX.md') ? ['docs/INDEX.md'] : [])])];
+  const mutableFiles = previous?.mutableFiles ?? [...new Set([
+    ...[...files.keys()].filter(file => file.startsWith('docs/') && !file.startsWith('docs/exec-plans/')),
+    ...config.project.scaffold.map(file => file.path),
+    '.broke-harness/PROJECT.md',
+  ])];
   // Generated project files belong to the user after bootstrap. Reinstallation never resets them.
   if (previous) for (const name of mutableFiles) {
     const content = await readOptional(root, name);

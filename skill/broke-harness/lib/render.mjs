@@ -2,7 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderAgents } from '../adapters/opencode/render.mjs';
-import { json } from './safe-files.mjs';
+import { json, readOptional } from './safe-files.mjs';
 
 export const bundle = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 async function collect(directory, prefix, result) {
@@ -12,6 +12,38 @@ async function collect(directory, prefix, result) {
     else result.set(`${prefix}${item.name}`, await readFile(path.join(directory, item.name), 'utf8'));
   }
 }
+
+async function renderProjectDocumentation(files, project, profile) {
+  for (const file of project.documentation) files.set(file.path, file.content);
+
+  const projectDocs = new Set([...files.keys(), ...profile.documentation].filter(file =>
+    file.startsWith('docs/') && !file.startsWith('docs/exec-plans/') && file.endsWith('.md'),
+  ));
+  const sectionLinks = [];
+  for (const [folder, title, description] of [
+    ['design', 'Design references', 'Design decisions, diagrams, and reference material.'],
+    ['rules', 'Coding rules and patterns', 'Project conventions and examples for implementation and review.'],
+  ]) {
+    const starter = `docs/${folder}/README.md`;
+    const file = [...projectDocs].find(name => name.toLowerCase() === starter.toLowerCase()) ?? starter;
+    if (!files.has(file) && await readOptional(profile.root, file) === null) {
+      files.set(file, await readFile(path.join(bundle, 'assets/project-docs', folder, 'README.md'), 'utf8'));
+    }
+    projectDocs.delete(file);
+    sectionLinks.push(`- [${title}](${file.slice(5)}): ${description}`);
+  }
+
+  if (profile.documentation.includes('docs/INDEX.md') || files.has('docs/INDEX.md')) return;
+  files.set('docs/INDEX.md', [
+    '# Documentation index', '',
+    ...profile.sources.map(source => `- [${source.path}](../${source.path}): project instructions and architecture.`),
+    ...sectionLinks,
+    ...[...projectDocs].map(file => `- [${file.slice(5)}](${file.slice(5)}): project documentation.`),
+    '- [Execution plans](exec-plans/README.md): author, approve, implement, report, and archive plans.',
+    '', 'Run /update-docs explicitly to reconcile documentation with the implementation.', '',
+  ].join('\n'));
+}
+
 export async function render(config, profile) {
   const files = new Map();
   files.set('.broke-harness/provenance.json', await readFile(path.join(bundle, 'assets/SOURCE.json'), 'utf8'));
@@ -31,9 +63,8 @@ export async function render(config, profile) {
     const project = config.project;
     const lines = ['# Project workflow context', '', project.summary || 'Read the source documents below for project scope and architecture.', '', '## Sources', '', ...profile.sources.map(s => `- ${s.path}`), '', '## Ownership', '', ...profile.pathOwnership.map(o => `- ${o.directory}: ${o.instructions}`), '', '## Declared checks (not executed)', '', ...profile.commands.map(c => `- ${c.command} (working directory: ${c.cwd})`), '', 'Use docs/INDEX.md to select relevant documentation. Final completion approval authorizes the gate, archival and a scoped local commit. Git initialization, the initial baseline commit, branches and pushes remain with the user.'];
     files.set('.broke-harness/PROJECT.md', lines.join('\n') + '\n');
-    for (const file of project.documentation) files.set(file.path, file.content);
-    if (!profile.documentation.includes('docs/INDEX.md') && !files.has('docs/INDEX.md')) files.set('docs/INDEX.md', ['# Documentation index', '', ...profile.sources.map(s => `- [${s.path}](../${s.path}): project instructions and architecture.`), ...[...new Set([...profile.documentation.filter(p => p.startsWith('docs/') && !p.startsWith('docs/exec-plans/')), ...project.documentation.map(d => d.path)])].map(p => `- [${p.slice(5)}](${p.slice(5)}): project documentation.`), '- [Execution plans](exec-plans/README.md): author, approve, implement, report, and archive plans.', '', 'Run /update-docs explicitly to reconcile documentation with the implementation.', ''].join('\n'));
     if (config.bootstrap === 'project') for (const file of project.scaffold) files.set(file.path, file.content);
+    await renderProjectDocumentation(files, project, profile);
   }
   if (config.runtime !== 'opencode') {
     files.set('broke-harness.config.json', json(config));

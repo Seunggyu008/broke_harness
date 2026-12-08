@@ -73,6 +73,11 @@ test('a docs-only folder is new, exposes actual source contents, and installs ha
   await f.write('architecture.md', (await f.read('architecture.md')) + 'No remote service.\n');
   await assert.rejects(apply(f.root, p.approval), /Approval hash/);
   const fresh = await preview(f.root); await apply(f.root, fresh.approval);
+  const index = await f.read('docs/INDEX.md');
+  assert.match(index, /\[Design references\]\(design\/README\.md\)/);
+  assert.match(index, /\[Coding rules and patterns\]\(rules\/README\.md\)/);
+  assert.match(await f.read('docs/design/README.md'), /^# Design references/);
+  assert.match(await f.read('docs/rules/README.md'), /^# Coding rules and patterns/);
   await assert.rejects(lstat(path.join(f.root, '.git')), {code:'ENOENT'});
   await assert.rejects(lstat(path.join(f.root, 'src')), {code:'ENOENT'});
   await assert.rejects(lstat(path.join(f.root, '.opencode')), {code:'ENOENT'});
@@ -92,14 +97,17 @@ test('a docs-only folder is new, exposes actual source contents, and installs ha
 
 test('approved full bootstrap installs authored project/docs, validates its check, and preserves later owner edits', async t => {
   const f = await folder(t);
-  const p = await preview(f.root, blueprint);
+  const rules = { path: 'docs/rules/README.md', content: '# Task patterns\n\nUse the persistence adapter for task writes.\n' };
+  const config = { ...blueprint, project: { ...blueprint.project, documentation: [...blueprint.project.documentation, rules] } };
+  const p = await preview(f.root, config);
   assert.equal(p.profile.kind, 'new-project');
   assert.ok(p.operations.some(o => o.path === 'src/main.mjs' && o.action === 'create'));
   const original = await f.read('agent.md');
-  await apply(f.root, p.approval, blueprint);
+  await apply(f.root, p.approval, config);
   assert.equal(await f.read('agent.md'), original);
   assert.equal(await f.read('src/main.mjs'), blueprint.project.scaffold[0].content);
   assert.match(await f.read('docs/INDEX.md'), /STORAGE\.md/);
+  assert.equal(await f.read(rules.path), rules.content);
   assert.match(await f.read('.broke-harness/PROJECT.md'), /adapter-owned persistence/);
   assert.match(await f.read('.broke-harness/PROJECT.md'), /npm run check/);
   f.ok('src/main.mjs');
@@ -107,6 +115,7 @@ test('approved full bootstrap installs authored project/docs, validates its chec
   assert.equal(check.status, 0, check.stderr);
   await f.write('src/main.mjs', 'export const tasks = ["User edit"];\n');
   await f.write('docs/STORAGE.md', '# Storage\n\nOwner-maintained current documentation.\n');
+  await f.write('docs/design/README.md', '# The owner’s design notes\n');
   const repeat = await preview(f.root);
   assert.deepEqual(repeat.conflicts, []);
   assert.ok(repeat.operations.every(o => o.action === 'skip'));
@@ -123,6 +132,7 @@ test('existing project receives harness only; source, application, and existing 
   const f = await folder(t);
   await f.write('src/main.mjs', 'export const owner = true;\n');
   await f.write('docs/INDEX.md', '# Owner index\n');
+  await f.write('docs/design/readme.md', '# Existing design reference\n');
   const info = await inspect(f.root);
   assert.equal(info.kind, 'existing-project'); assert.equal(info.bootstrapChoiceRequired, false);
   f.git('init','-q'); await f.write('.gitignore','src/\n');
@@ -133,6 +143,9 @@ test('existing project receives harness only; source, application, and existing 
   const p = await preview(f.root); await apply(f.root, p.approval);
   assert.equal(await f.read('src/main.mjs'), 'export const owner = true;\n');
   assert.equal(await f.read('docs/INDEX.md'), '# Owner index\n');
+  assert.deepEqual(await readdir(path.join(f.root, 'docs/design')), ['readme.md']);
+  assert.equal(await f.read('docs/design/readme.md'), '# Existing design reference\n');
+  assert.match(await f.read('docs/rules/README.md'), /^# Coding rules and patterns/);
   assert.equal(await f.read('agent.md'), '# Instructions\nA small task tracker. Preserve user tasks.\n');
 });
 
@@ -160,6 +173,7 @@ test('update refreshes an older installation, preserves project assets and refus
   const ownerFiles = {
     'src/main.mjs': 'export const tasks = ["owner edit"];\n',
     'docs/STORAGE.md': '# Owner documentation\n',
+    'docs/rules/README.md': '# Owner coding rules\n',
     [PLAN]: plan,
     'docs/exec-plans/archive/old.md': '# Archived plan\n',
   };

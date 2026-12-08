@@ -12,7 +12,7 @@ broke_harness update "C:/path/to/my project"
 broke_harness
 ```
 
-- `init` runs project-aware setup. It offers full project scaffolding for a new workspace and sets up the harness in an existing project.
+- `init` runs project-aware setup. It offers full project scaffolding for a new workspace and sets up the harness in an existing project. It creates `docs/design/` for design references and `docs/rules/` for coding rules and patterns, with editable starter READMEs.
 - `update` refreshes harness files from the loaded skill bundle. It previews changes, preserves project code, configuration, docs and plans, and reports edits to managed files that require reconciliation.
 - Bare `broke_harness` enables shorthand for the rest of the conversation. Use commands like `write-plan`, `start-plan --plan docs/exec-plans/active/example.md`, `commit`, `update-docs`, or `update` directly.
 

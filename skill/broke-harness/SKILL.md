@@ -14,6 +14,8 @@ Handle `broke_harness`, `/broke_harness`, or the host's explicit skill invocatio
 
 For `init` and `update`, default to the selected workspace when the path is omitted. When supplied, the entire remainder is one filesystem path, including spaces. Remove one matching pair of surrounding quotes, resolve relative paths against the invocation workspace, and use a literal argument. Ask for the path if no workspace is selected.
 
+For example, run `broke_harness init` with an existing project selected. The skill previews a harness-only setup in that workspace. After applying the preview, it runs the bundled verification checks and reports the generated files and verification results.
+
 Node.js 22+ is required by the helpers. Setup and upgrade preserve source instructions, architecture, credentials, runtime settings, and Git state. Execution-plan verification uses a user-created clean Git baseline. Follow the project's [plan workflow](references/workflow.md), including a fresh independent read-only audit after passing verification and explicit completion approval before the completion helper archives and commits. Portable command discovery depends on the host. OpenCode integration is opt-in. See [configuration](references/compatibility.md).
 
 For a one-time registration in an agent configuration folder, run `scripts/register.mjs` with `--target <folder> --runtime portable|opencode --dry-run`, review the preview, then repeat with `--approve <preview.approval>`. Reload the host after registration.
