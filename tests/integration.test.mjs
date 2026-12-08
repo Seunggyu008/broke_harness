@@ -260,6 +260,8 @@ test('actual OpenCode plugin hook denies audit writes/shell/MCP/delegation and e
   const receipt = JSON.parse(await f.read('.tmp/broke-audit-receipt.json'));
   await invoke('write',{filePath:'.tmp/audit-result.json',content:receipt.auditJSON});
   await f.write('.tmp/audit-result.json',receipt.auditJSON);
+  const completionCommand = currentReport => `node tools/exec-plans/complete-plan.mjs ${PLAN} --harness .tmp/harness-report.json --audit .tmp/audit-result.json --approve ${currentReport.changeFingerprint}`;
+  await invoke('bash',{command:completionCommand(report)});
   await assert.rejects(invoke('write',{filePath:'.tmp/audit-result.json',content:JSON.stringify({...JSON.parse(receipt.auditJSON),summary:'forged'})}),/exactly/);
   await assert.rejects(invoke('task',{subagent_type:config.roles.fix.agent}),/independently confirmed/);
   const fixable = { ...syntheticAudit(report), outcome:'fixable', mustFix:[{id:'F-1',severity:'must-fix',title:'Fixture finding',files:['src/main.mjs'],explanation:'Fixture evidence',fixInstructions:'Change only the fixture value'}] };
@@ -267,9 +269,22 @@ test('actual OpenCode plugin hook denies audit writes/shell/MCP/delegation and e
     await invoke('task',args,callID);
     await hooks['tool.execute.after']({sessionID:'orchestrator',tool:'task',callID,args},{metadata:{sessionId:'child-' + callID},output:'<task_result>' + JSON.stringify(audit) + '</task_result>'});
   };
-  await auditResponse({...fixable,feedbackAssessment:[{point:'Unproven claim',assessment:'unverified',evidence:'No confirming evidence'}]},'feedback');
+  const confirmed = {point:'Confirmed in-scope finding',assessment:'confirmed',evidence:'The changed code demonstrates the finding'};
+  const disputed = {point:'Unproven claim',assessment:'unverified',evidence:'No confirming evidence'};
+  await auditResponse({...fixable,feedbackAssessment:[confirmed, disputed]},'feedback');
   await assert.rejects(invoke('task',{subagent_type:config.roles.fix.agent}),/Entire external feedback batch paused/);
-  await auditResponse(fixable,'owner-resolved-feedback');
+  await assert.rejects(invoke('bash',{command:completionCommand(report)}),/Entire external feedback batch paused/);
+  assert.equal(await f.read('.tmp/audit-result.json'),receipt.auditJSON);
+
+  await auditResponse({...syntheticAudit(report),summary:'Reassessed after the user resolved the feedback batch'},'review-resolved');
+  await assert.rejects(invoke('bash',{command:completionCommand(report)}),/Persist the latest clean independent audit/);
+  const resolvedReceipt = JSON.parse(await f.read('.tmp/broke-audit-receipt.json'));
+  await invoke('write',{filePath:'.tmp/audit-result.json',content:resolvedReceipt.auditJSON});
+  await f.write('.tmp/audit-result.json',resolvedReceipt.auditJSON);
+  await invoke('bash',{command:completionCommand(report)});
+
+  await auditResponse({...fixable,feedbackAssessment:[confirmed]},'confirmed-feedback');
+  await assert.rejects(invoke('bash',{command:completionCommand(report)}),/Complete the latest independent audit/);
   for (let attempt = 2; attempt <= 5; attempt++) await invoke('task',fix);
   await assert.rejects(invoke('task',fix),/All 5 combined fix attempts/);
   const freshHooks = await plugin({directory:f.root,client:{}});
@@ -289,7 +304,7 @@ test('actual OpenCode plugin hook denies audit writes/shell/MCP/delegation and e
   const freshReceipt = JSON.parse(await f.read('.tmp/broke-audit-receipt.json'));
   await invoke('write',{filePath:'.tmp/audit-result.json',content:freshReceipt.auditJSON});
   await f.write('.tmp/audit-result.json',freshReceipt.auditJSON);
-  await invoke('bash',{command:`node tools/exec-plans/complete-plan.mjs ${completion.join(' ')}`});
+  await invoke('bash',{command:completionCommand(freshReport)});
   f.ok('tools/exec-plans/complete-plan.mjs',...completion);
   assert.match(await f.read('docs/exec-plans/archive/demo.md'),/Status: `done`/);
 });

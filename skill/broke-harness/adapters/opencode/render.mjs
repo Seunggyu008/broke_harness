@@ -18,7 +18,7 @@ export function renderAgents(config) {
     description: 'Coordinate plan implementation, verification, independent audit and local commits', mode: 'primary',
     model: `${config.roles.implement.provider}/${config.roles.implement.model}`, temperature: 0.1,
     permission: { ...structuredClone(read), bash: 'ask', edit: { '*': 'deny', '.tmp/audit-result.json': 'allow' }, task: { '*': 'deny', ...Object.fromEntries(['implement','audit','fix'].map(r => [config.roles[r].agent, 'allow'])) }, question: 'allow' },
-    prompt: 'For an explicit /commit invocation, read and follow .broke-harness/commands/commit.md. For plan execution, read .broke-harness/commands/start-plan.md. Delegate application edits and fixes, run verification, and delegate a fresh independent audit after each passing harness. Persist the validated clean audit before asking the user to approve completion and a local commit. After unambiguous approval in a later user message, run the completion helper with both artifacts and a descriptive --commit-message unless the user requests archive only.',
+    prompt: 'For an explicit /commit invocation, read and follow .broke-harness/commands/commit.md. For plan execution, read .broke-harness/commands/start-plan.md. Delegate application edits and fixes, run verification, and delegate a fresh independent audit after each passing harness. Persist the validated clean audit and pause for the user to resolve external review before requesting completion approval. After separate approval, run the completion helper with both artifacts and a descriptive --commit-message unless the user requests archive only.',
   };
   agents['broke-docs'] = {
     description: 'Update and clean project documentation when explicitly requested', mode: 'primary',

@@ -23,7 +23,8 @@ Read source docs + inspect workspace
 
 Draft active plan -> user approves -> chosen agent starts/resumes
   -> implement within contract -> deterministic verification -> fresh read-only audit
-  -> fix confirmed findings, rerun verification and audit as needed -> completion report
+  -> fix confirmed findings and rerun verification and audit as needed
+  -> clean audit -> user-led external review -> user confirms review is resolved
   -> explicit user completion + commit approval -> validate evidence -> done + local archive -> scoped Git commit
 ```
 
@@ -36,6 +37,8 @@ The `broke_harness` entry point is registered using scripts/register.mjs. Regist
 Portable mode is default. Canonical command instructions live in .broke-harness/commands/, with discoverable .agents/skills/<command>/SKILL.md wrappers. Hosts may expose these as slash commands or require an explicit skill/file invocation. This is portable instruction delivery, not a claim of native hooks or permission parity across runtimes. Actual access controls come from the chosen host.
 
 OpenCode is optional. It installs six command bridges, namespaced configurable roles, and a policy plugin. The orchestrator delegates application edits and runs lifecycle commands. The independent auditor is shell-free and read-only. The orchestrator uses a fresh audit task after every passing harness. The policy counts verification and audit fixes together, with a limit of five. Implementation and fix roles default to 150 steps each and the audit role defaults to 100. A dedicated docs agent edits maintained Markdown only; application roles remain scoped to the pinned plan. Existing agent collisions refuse rather than overwrite effective settings. Question tools are allowed for non-audit roles. Live plugin/model/delegation compatibility needs target validation; hook tests use synthetic task results.
+
+The agent coordinates the external review as a conversation stage. A read-only auditor assesses pasted feedback, and the orchestrator delegates confirmed fixes. One disputed point pauses the whole batch for the user to take back to the external reviewer. Fixes return to verification, internal audit and external review. The OpenCode policy rejects completion through the orchestrator when the latest audit for that fingerprint has open findings or disputed feedback, even if a previous clean audit remains on disk.
 
 ## Deterministic lifecycle
 

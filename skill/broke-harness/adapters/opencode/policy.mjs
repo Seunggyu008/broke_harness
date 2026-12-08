@@ -138,7 +138,22 @@ export async function authorize({ root, config, role, tool, args }) {
     const commit = command.match(/^node tools\/exec-plans\/commit\.mjs --message "([^"]+)"$/);
     if (commit && isPlanCommitSubject(commit[1])) return;
     if (new RegExp(`^node tools/exec-plans/start-plan\\.mjs ${planPattern}$`).test(command) || new RegExp(`^node tools/harness/run\\.mjs --plan ${planPattern}$`).test(command)) return;
-    if (new RegExp(`^node tools/exec-plans/complete-plan\\.mjs ${planPattern} --harness \\.tmp/harness-report\\.json --audit \\.tmp/audit-result\\.json --approve sha256:[a-f0-9]{64}(?: --commit-message "[\\p{L}\\p{N}][\\p{L}\\p{N} .,():/_-]{0,119}")?$`, 'u').test(command)) return;
+    const completion = command.match(new RegExp(`^node tools/exec-plans/complete-plan\\.mjs ${planPattern} --harness \\.tmp/harness-report\\.json --audit \\.tmp/audit-result\\.json --approve (sha256:[a-f0-9]{64})(?: --commit-message "[\\p{L}\\p{N}][\\p{L}\\p{N} .,():/_-]{0,119}")?$`, 'u'));
+    if (completion) {
+      let review;
+      try { review = await load(root, '.tmp/broke-review-state.json'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+      if (review?.fingerprint !== completion[1]) return;
+      if (review.audit.feedbackAssessment.some(point => point.assessment !== 'confirmed')) {
+        throw new Error('Entire external feedback batch paused; resolve it before completion');
+      }
+      if (review.audit.outcome !== 'clean') throw new Error('Complete the latest independent audit before completion');
+      const receipt = await load(root, '.tmp/broke-audit-receipt.json');
+      const audit = await load(root, '.tmp/audit-result.json');
+      if (receipt.taskID !== review.taskID || receipt.auditJSON !== JSON.stringify(audit)) {
+        throw new Error('Persist the latest clean independent audit before completion');
+      }
+      return;
+    }
     throw new Error('Only exact canonical lifecycle commands are permitted');
   }
   throw new Error(`Role ${role} denies ${tool}`);

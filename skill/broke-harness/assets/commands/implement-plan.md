@@ -4,4 +4,6 @@ Read the selected in-progress plan, root and scoped project instructions, releva
 
 Follow project conventions, reuse suitable existing code, and prefer the simplest implementation that satisfies the approved plan.
 
-Ask for clarification or amendment when the approved contract conflicts with the project or requires additional scope. Never mark done, approve the plan, change harness infrastructure, or run Git mutations. Return changed paths, criterion evidence, tests needed, and remaining risks. The caller runs the full harness and delegates a fresh independent audit before asking the user about completion. Under the OpenCode adapter, shell verification belongs to the orchestrator.
+Ask for clarification or amendment when the approved contract conflicts with the project or requires additional scope. Never mark done, approve the plan, change harness infrastructure, or run Git mutations. Return changed paths, criterion evidence, tests needed, and remaining risks. The caller runs the full harness, delegates a fresh independent audit, and coordinates external review before requesting completion approval. Under the OpenCode adapter, shell verification belongs to the orchestrator.
+
+If the user pastes external review feedback, route the entire batch verbatim through the active /start-plan session to the independent auditor before any feedback-driven edits. A delegated implementer returns the feedback to its caller for that handoff.
