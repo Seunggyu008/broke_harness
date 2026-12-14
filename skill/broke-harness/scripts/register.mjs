@@ -11,7 +11,7 @@ async function collect(directory, prefix, files) {
     if (item.isSymbolicLink()) throw new Error('Symlinks in the distributable are refused');
     const name = prefix + item.name;
     if (item.isDirectory()) await collect(path.join(directory, item.name), name + '/', files);
-    else if (/\.(?:md|mjs|js|json|jsonc|yaml)$/.test(name)) files.set(name, await readFile(path.join(directory, item.name), 'utf8'));
+    else if (/\.(?:md|mjs|js|json|jsonc|yaml)$/.test(name)) files.set(name, (await readFile(path.join(directory, item.name), 'utf8')).replaceAll('\r\n', '\n'));
   }
 }
 

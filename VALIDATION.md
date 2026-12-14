@@ -1,3 +1,13 @@
+# 0.4 validation on 2026-12-14
+
+Windows, Node.js 24.14.0. All 97 current tests and 54 historical reference tests passed with zero skips or failures. The installation doctor ran the installed core regressions. Git changes for test fixtures were confined to disposable repositories.
+
+- The lifecycle rejected syntax-only coverage before starting, detected an incorrect result from syntactically valid code, and rejected a changed coverage map on resume. Completion checked test references and alternative evidence types.
+- A workspace containing project instructions, architecture and VS Code settings retained the full bootstrap choice. Application files still prevented scaffolding. A disposable portable project initialized from the installed 0.3 bundle upgraded to 0.4 without conflicts, preserved settings, and proposed zero changes on the next preview. Separate OpenCode fixtures produced identical upgrade previews from LF and CRLF bundles.
+- In the [live audit exercise](evaluation/README.md), a fresh auditor challenged a passing public test suite and identified the inclusive cutoff, zero-length prefix and empty-sum defects. The [first audit](evaluation/results/first.json) matched all three failing hidden cases with zero misses and zero false positives among three correct criteria. A separate fixer added three regression assertions and corrected the module in one iteration. The new assertions failed against the original implementation and passed after the fix. All six hidden cases passed, and a [fresh second audit](evaluation/results/second.json) verified all six criteria. The completion artifact validator accepted the clean response with the corresponding run metadata.
+
+This is one small portable exercise with instruction-directed read-only auditors. The responses use equality notation as shorthand for array assertions implemented with deep equality. The result does not establish a general detection rate, enforce read-only access at the OS level, or certify a live OpenCode provider. Command classification covers common static checks. Custom runners still require inspection of the assertions and results.
+
 # Approved completion and commit validation — 2026-11-09 (Asia/Seoul)
 
 Final approval now covers the completion gate, done/archive transition and a scoped local commit with an agent-authored descriptive message. The completion helper accepts --commit-message; omitting it preserves explicit archive-only completion. Bootstrap continues to leave Git unchanged.

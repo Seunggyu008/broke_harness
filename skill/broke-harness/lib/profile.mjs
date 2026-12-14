@@ -42,8 +42,9 @@ export async function inspect(root, selectedConfiguration) {
   const architecture = paths.filter(p => projectSource(p) && /(^|\/)ARCHITECTURE\.md$/i.test(p));
   const sources = [];
   for (const name of [...instructions,...architecture]) sources.push({ path: name, content: await readOptional(root, name) });
-  const projectFiles = paths.filter(p => !/^(?:AGENTS?|ARCHITECTURE)\.md$/i.test(p) && !/^\.(?:gitignore|gitattributes)$/.test(p) && !/^(?:\.agents|\.codex|\.claude|\.opencode|\.broke-harness|\.tmp)(?:\/|$)/.test(p) && p !== 'broke-harness.config.json');
-  const rootProjectEntries = rootEntries.filter(name => !/^(?:AGENTS?|ARCHITECTURE)\.md$/i.test(name) && !/^(?:\.git|\.gitignore|\.gitattributes|\.agents|\.codex|\.claude|\.opencode|\.broke-harness|\.tmp|\.vscode|broke-harness\.config\.json)$/.test(name));
+  const incidental = name => /^(?:\.DS_Store|Thumbs\.db|desktop\.ini|\.vscode\/(?:settings|extensions|launch|tasks)\.json)$/i.test(name);
+  const projectFiles = paths.filter(p => !incidental(p) && !/^(?:AGENTS?|ARCHITECTURE)\.md$/i.test(p) && !/^\.(?:gitignore|gitattributes)$/.test(p) && !/^(?:\.agents|\.codex|\.claude|\.opencode|\.broke-harness|\.tmp)(?:\/|$)/.test(p) && p !== 'broke-harness.config.json');
+  const rootProjectEntries = rootEntries.filter(name => !incidental(name) && !/^(?:AGENTS?|ARCHITECTURE)\.md$/i.test(name) && !/^(?:\.git|\.gitignore|\.gitattributes|\.agents|\.codex|\.claude|\.opencode|\.broke-harness|\.tmp|\.vscode|broke-harness\.config\.json)$/.test(name));
   const kind = projectFiles.length || rootProjectEntries.length ? 'existing-project' : 'new-project';
   const manifests = paths.filter(p => /(^|\/)(package\.json|Cargo\.toml|pyproject\.toml|go\.mod|[^/]+\.(csproj|sln))$/.test(p) && !secretPath(p) && !/(^|\/)(node_modules|vendor|\.agents|\.opencode)\//.test(p));
   const technologies = [], commands = [];

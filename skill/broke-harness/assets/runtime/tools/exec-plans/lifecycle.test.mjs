@@ -11,7 +11,8 @@ const PLAN = "docs/exec-plans/active/example.md";
 const ARCHIVE = "docs/exec-plans/archive/example.md";
 const CONTRACT = {
   allowedPaths: ["example.mjs", "docs/behavior.md"],
-  verify: ["node --check example.mjs", "git diff --check"],
+  verify: ["node check.mjs", "git diff --check"],
+  coverage: { "AC-1": { test: 1 } },
   requiresDocs: true,
 };
 
@@ -47,6 +48,24 @@ test("start, interrupted resume, harness, completion, and archived-plan CI work 
   assert.deepEqual(ciReport.scopeFiles, ["docs/behavior.md", "example.mjs"]);
   assert.match(fixture.fail("tools/harness/run.mjs", "--plan", ARCHIVE), /approved executable state/);
   assert.match(fixture.fail("tools/harness/run.mjs", "--plan", ARCHIVE, "--base", fixture.base), /approved executable state/);
+});
+
+test("reject syntax-only coverage before pinning and catch syntactically valid wrong behavior", async t => {
+  const fixture = await createFixture(t, {...CONTRACT, verify: ["node --check example.mjs"]});
+  assert.match(fixture.fail("tools/exec-plans/start-plan.mjs", PLAN), /static check/);
+  assert.match(await fixture.read(PLAN), /Status: `approved`/);
+  await fixture.write(PLAN, planText("approved"));
+  fixture.ok("tools/exec-plans/start-plan.mjs", PLAN);
+  await fixture.implement();
+  await fixture.write("example.mjs", "export const value = 1 - 1;\n");
+  fixture.fail("tools/harness/run.mjs", "--plan", PLAN);
+  const report = JSON.parse(await fixture.read(".tmp/harness-report.json"));
+  assert.equal(report.verification[0].status, "FAIL");
+  assert.match(await fixture.read(".tmp/harness-summary.md"), /Behavioral test #1/);
+  await fixture.write(PLAN, planText("in-progress", {...CONTRACT, coverage: {
+    "AC-1": {reason: "No runner", check: "Inspect exported value"},
+  }}));
+  assert.match(fixture.fail("tools/exec-plans/start-plan.mjs", PLAN), /contract or acceptance criteria changed/);
 });
 
 test("new plans reject dirty implementation before changing their status", async (t) => {
@@ -104,7 +123,7 @@ test("resume permits semantically unchanged contract formatting", async (t) => {
   const fixture = await createFixture(t);
   fixture.ok("tools/exec-plans/start-plan.mjs", PLAN);
   await fixture.write(PLAN, planText("in-progress", {
-    requiresDocs: CONTRACT.requiresDocs, verify: CONTRACT.verify, allowedPaths: CONTRACT.allowedPaths,
+    requiresDocs: CONTRACT.requiresDocs, coverage: CONTRACT.coverage, verify: CONTRACT.verify, allowedPaths: CONTRACT.allowedPaths,
   }));
   fixture.ok("tools/exec-plans/start-plan.mjs", PLAN);
 });
@@ -179,7 +198,7 @@ function createAudit(report) {
     outcome: "clean", mustFix: [], shouldFix: [], acceptableRisk: [], feedbackAssessment: [],
     summary: "Synthetic lifecycle fixture audit.",
     acceptanceEvidence: report.acceptanceCriteria.map((criterion) => ({
-      criterionId: criterion.id, status: "verified", evidenceType: "audit",
+      criterionId: criterion.id, status: "verified", evidenceType: "automated", test: 1,
       evidence: "Fixture implementation and documentation inspected by the lifecycle test.",
     })),
     generatedAt: new Date().toISOString(), harnessGeneratedAt: report.generatedAt,
@@ -207,6 +226,7 @@ async function createFixture(t, contract = CONTRACT) {
   }
   await mkdir(path.join(repo, "docs/exec-plans/archive"), { recursive: true });
   await write(".gitignore", ".tmp/\n");
+  await write("check.mjs", "import assert from 'node:assert/strict'; import { value } from './example.mjs'; assert.equal(value, 2);\n");
   await write(PLAN, planText("approved", contract));
   await write("example.mjs", "export const value = 1;\n");
   await write("docs/behavior.md", "Example value: 1\n");

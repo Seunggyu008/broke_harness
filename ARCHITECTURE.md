@@ -1,4 +1,4 @@
-# Architecture ? broke-harness 0.3
+# Architecture for broke-harness 0.4
 
 ## Purpose
 
@@ -47,6 +47,10 @@ The core derives from reference-implementation/tools: start-plan, plan-state, ru
 Original hardening remains: close-based Git output collection, NUL-delimited filenames, both rename paths, symlink/secret boundaries, and verification-mutation rejection. Reference source remains unchanged during this update. No upstream license was supplied; provenance asserts no new rights.
 
 `/commit` inspects and commits the Git index through a dedicated helper. The helper validates the `<type>/<summary>` subject and blocks standalone commits during an in-progress plan to protect its pinned baseline.
+
+### Behavioral verification
+
+The pinned contract maps each criterion to a one-based index into the ordered verification list or an approved reason and alternative check. Start, verification and completion share the same coverage validator. The gate checks evidence types and test references against successful command results. Obvious static commands cannot serve as behavioral tests. Auditors still inspect real assertions and independently check boundary conditions. The development-only audit evaluation measures detection, missed defects and false positives against separate checks outside a disposable project.
 
 ## Documentation maintenance
 

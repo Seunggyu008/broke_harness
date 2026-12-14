@@ -2,7 +2,7 @@
 name: broke-harness
 description: Handle broke_harness commands to initialize or upgrade a project-aware development harness and enable its workflow commands in the current agent session.
 metadata:
-  version: "0.3.0"
+  version: "0.4.0"
 ---
 
 Handle `broke_harness`, `/broke_harness`, or the host's explicit skill invocation (in Codex, `$broke-harness`). Resolve bundled scripts and references relative to this SKILL.md.
@@ -16,6 +16,6 @@ For `init` and `update`, default to the selected workspace when the path is omit
 
 For example, run `broke_harness init` with an existing project selected. The skill previews a harness-only setup in that workspace. After applying the preview, it runs the bundled verification checks and reports the generated files and verification results.
 
-Node.js 22+ is required by the helpers. Setup and upgrade preserve source instructions, architecture, credentials, runtime settings, and Git state. Execution-plan verification uses a user-created clean Git baseline. Follow the project's [plan workflow](references/workflow.md). After a clean independent audit, pause for the user's external review before asking for separate completion approval. Route pasted review feedback through the active plan workflow. Portable command discovery depends on the host. OpenCode integration is opt-in. See [configuration](references/compatibility.md).
+Node.js 22+ is required by the helpers. Setup and upgrade preserve source instructions, architecture, credentials, runtime settings, and Git state. Execution-plan verification uses a user-created clean Git baseline. Follow the project's [plan workflow](references/workflow.md). Active plans require a coverage map linking every criterion to a behavioral test or a justified alternative check. After a clean independent audit, pause for the user's external review before asking for separate completion approval. Route pasted review feedback through the active plan workflow. Portable command discovery depends on the host. OpenCode integration is opt-in. See [configuration](references/compatibility.md).
 
 For a one-time registration in an agent configuration folder, run `scripts/register.mjs` with `--target <folder> --runtime portable|opencode --dry-run`, review the preview, then repeat with `--approve <preview.approval>`. Reload the host after registration.

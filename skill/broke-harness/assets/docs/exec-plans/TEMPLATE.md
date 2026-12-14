@@ -46,13 +46,19 @@ This section explains the implementation. It does not add edit scope beyond `Har
     "<reviewed repository-relative path or glob>"
   ],
   "verify": [
-    "<reviewed deterministic command discovered in this repository>"
+    "<reviewed command that runs behavioral assertions>"
   ],
+  "coverage": {
+    "AC-1": { "test": 1 },
+    "AC-2": { "test": 1 }
+  },
   "requiresDocs": true
 }
 ```
 
 `allowedPaths` is the sole edit and audit scope. `verify` is the sole required-command list. Commands run from the repository root. The plan file itself is excluded from scope checks.
+
+Map each criterion in `coverage` to its behavioral test using the one-based position in `verify`. Include test files in scope when assertions need changes. Static checks can run as additional commands. If automation is infeasible or inapplicable, replace that criterion's entry with a specific exception such as `{"reason":"The runner has no display","check":"Review the supplied recording for focus returning to the trigger when the modal closes"}`. Explicitly review exceptions with the user.
 
 ## Acceptance Criteria
 

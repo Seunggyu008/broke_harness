@@ -9,7 +9,31 @@ import {
   matchesGlob,
   parseAcceptanceCriteria,
   runVerification,
+  validateCoverage,
 } from "./run.mjs";
+
+test("coverage maps every criterion to a behavioral command or a justified alternative", () => {
+  const criteria = [{id: "AC-1"}, {id: "AC-2"}];
+  const alternative = {reason: "Device unavailable to the runner", check: "Inspect a recording of the real device reconnecting"};
+  const verify = ["node --check queue.mjs", "node --test"];
+  const valid = {"AC-1": {test: 2}, "AC-2": alternative};
+  validateCoverage({verify, coverage: valid}, criteria);
+  for (const coverage of [undefined, {}, [], {"AC-1": {test: 2}}, {...valid, "AC-3": alternative}]) {
+    assert.throws(() => validateCoverage({verify, coverage}, criteria), /map every AC/);
+  }
+  for (const entry of [null, {test: 0}, {test: 3}, {test: "2"}, {test: 1.5}, {...alternative, test: 2},
+    {reason: "TBD", check: "Inspect"}, {reason: "No device"}, {...alternative, check: " "}]) {
+    assert.throws(() => validateCoverage({verify, coverage: {...valid, "AC-2": entry}}, criteria), /AC-2/);
+  }
+});
+
+test("syntax checks can supplement behavioral tests but cannot stand in for them", () => {
+  for (const command of ["node --check add.mjs", "node -c add.js && git diff --check", "npm run lint",
+    "python3 -m py_compile app.py", "npx tsc --noEmit", "dotnet build", "git diff --check"]) {
+    const coverage = {"AC-1": {test: 1}};
+    assert.throws(() => validateCoverage({verify: [command, "npm test"], coverage}, [{id: "AC-1"}]), /static check/);
+  }
+});
 
 test("parseAcceptanceCriteria assigns stable IDs to concrete criteria", () => {
   assert.deepEqual(

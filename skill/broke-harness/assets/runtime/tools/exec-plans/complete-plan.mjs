@@ -19,6 +19,7 @@ import {
   parseAcceptanceCriteria,
   parseHarnessContract,
   validateContract,
+  validateCoverage,
 } from "../harness/run.mjs";
 import { checkPlanState } from "./plan-state.mjs";
 
@@ -402,6 +403,7 @@ export function validateAcceptanceEvidence(harnessReport, auditResult) {
     throw new Error("Harness acceptance criteria must contain unique ordered AC IDs and non-empty text.");
   }
 
+  validateCoverage(harnessReport.harnessContract, criteria);
   const evidence = auditResult.acceptanceEvidence;
   if (!Array.isArray(evidence)) {
     throw new Error(
@@ -439,6 +441,14 @@ export function validateAcceptanceEvidence(harnessReport, auditResult) {
 
     if (typeof item.evidence !== "string" || item.evidence.trim() === "") {
       throw new Error(`Acceptance criterion ${criterion.id} is missing evidence.`);
+    }
+    const { test } = harnessReport.harnessContract.coverage[criterion.id];
+    if (test !== undefined) {
+      if (item.evidenceType !== "automated" || item.test !== test) {
+        throw new Error(`Acceptance criterion ${criterion.id} needs automated evidence linked to test #${test}.`);
+      }
+    } else if (item.evidenceType === "automated" || Object.hasOwn(item, "test")) {
+      throw new Error(`Acceptance criterion ${criterion.id} requires audit or manual evidence for the alternative check.`);
     }
   }
 }

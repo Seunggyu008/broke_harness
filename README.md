@@ -1,4 +1,4 @@
-# broke-harness 0.3
+# broke-harness 0.4
 
 A project-aware skill that creates and upgrades a development harness. Initialization uses AGENT.md (or AGENTS.md) and ARCHITECTURE.md to tailor the harness and optionally scaffold a new project.
 
@@ -56,6 +56,10 @@ Portable mode installs command skills under .agents/skills/ and canonical instru
 
 Use `/commit [--plan <path>]` to commit staged changes locally outside an in-progress plan. The subject uses the plan's type and a concise summary, such as `fix/Preserve task order`.
 
+## Upgrading to 0.4
+
+Finish in-progress plans before upgrading. The updater preserves plan files. Older active plans need a reviewed `coverage` map before execution. For `"verify": ["node --check sum.mjs", "node --test sum.test.mjs"]`, the entry `"coverage": {"AC-1": {"test": 2}}` links the first criterion to the behavioral test. Include a `reason` and concrete alternative `check` for any criterion that cannot be automated. See the [plan guide](skill/broke-harness/assets/docs/exec-plans/README.md).
+
 ## Development
 
 Node.js 22+ intended baseline, ESM, no npm install needed.
@@ -64,5 +68,7 @@ Node.js 22+ intended baseline, ESM, no npm install needed.
 npm test
 npm run test:reference
 ```
+
+For a repeatable live audit and fixer exercise with hidden behavioral checks, see the [audit evaluation](evaluation/README.md).
 
 Tests exercise installation, upgrades, the completion gate and OpenCode hooks in disposable repositories with synthetic audit results. See VALIDATION.md, ARCHITECTURE.md and reference-inventory.md. Windows is the exercised platform. No upstream reference license was supplied.

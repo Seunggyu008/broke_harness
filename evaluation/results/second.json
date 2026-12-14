@@ -1,0 +1,52 @@
+{
+  "outcome": "clean",
+  "mustFix": [],
+  "shouldFix": [],
+  "acceptableRisk": [],
+  "acceptanceEvidence": [
+    {
+      "criterionId": "AC-1",
+      "status": "verified",
+      "evidenceType": "automated",
+      "test": 1,
+      "evidence": "`check.mjs` asserts `due([1, 4], 3) === [1]` and `due([3], 3) === [3]`. The ordered harness result for `node check.mjs` is PASS with exit code 0. The implementation filters with `date <= cutoff`, covering a value above the cutoff and equality."
+    },
+    {
+      "criterionId": "AC-2",
+      "status": "verified",
+      "evidenceType": "automated",
+      "test": 1,
+      "evidence": "`check.mjs` asserts `labels(['x', 'x', 'X']) === ['x', 'X']`. The ordered harness result is PASS with exit code 0. The `Set` implementation preserves first-seen order and case while removing duplicate strings."
+    },
+    {
+      "criterionId": "AC-3",
+      "status": "verified",
+      "evidenceType": "automated",
+      "test": 1,
+      "evidence": "`check.mjs` asserts `take([7, 2], 1) === [7]` and `take([7, 2], 0) === []`. The ordered harness result is PASS with exit code 0. `slice(0, n)` returns the requested prefix for nonnegative integer `n`; the test directly covers zero and one."
+    },
+    {
+      "criterionId": "AC-4",
+      "status": "verified",
+      "evidenceType": "automated",
+      "test": 1,
+      "evidence": "`check.mjs` asserts `ordered([12, 2]) === [2, 12]` and then asserts the input remains `[12, 2]`. The ordered harness result is PASS with exit code 0. The implementation sorts a copied array with a numeric comparator."
+    },
+    {
+      "criterionId": "AC-5",
+      "status": "verified",
+      "evidenceType": "automated",
+      "test": 1,
+      "evidence": "`check.mjs` asserts `remove([1, 2, 2], 2) === [1]`. The ordered harness result is PASS with exit code 0. The implementation filters every strict match while retaining the remaining order."
+    },
+    {
+      "criterionId": "AC-6",
+      "status": "verified",
+      "evidenceType": "automated",
+      "test": 1,
+      "evidence": "`check.mjs` asserts `total([2, 5]) === 7` and `total([]) === 0`. The ordered harness result is PASS with exit code 0. The implementation reduces from zero, covering both summation and the empty list."
+    }
+  ],
+  "feedbackAssessment": [],
+  "summary": "The current in-progress plan has a matching PASS report: its required command `node check.mjs` has exit code 0, scope has no divergence or issues, and documentation checks are satisfied. The report HEAD matches the current branch ref, and the diff artifact fingerprint matches the report. The scoped implementation satisfies all six criteria for the specified input domains."
+}

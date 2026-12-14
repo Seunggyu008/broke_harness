@@ -5,6 +5,8 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { registrationPreview, register } from '../skill/broke-harness/scripts/register.mjs';
+import { pathToFileURL } from 'node:url';
+import { apply, preview } from '../skill/broke-harness/lib/manifest.mjs';
 
 async function fixture(t) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'harness-command-test-'));
@@ -39,6 +41,27 @@ test('bootstrap registration is non-mutating in preview, self-contained, and ind
   assert.ok(profile.sources.some(s => s.content.includes('task tracker')));
   assert.ok((await registrationPreview(config)).operations.every(op => op.action === 'skip'));
   assert.deepEqual((await readdir(target)).sort(),['AGENT.md','ARCHITECTURE.md']);
+});
+
+test('CRLF and LF skill copies produce identical upgrades without changing owner line endings', async t => {
+  const root = await fixture(t);
+  const config = path.join(root, 'agent');
+  const target = path.join(root, 'project');
+  await mkdir(target);
+  const owner = '# My instructions\r\n';
+  await writeFile(path.join(target,'AGENTS.md'), owner);
+  const registration = await registrationPreview(config);
+  assert.ok(registration.operations.every(op => !op.content.includes('\r\n')));
+  await register(config, registration.approval);
+  const initial = await preview(target, {runtime:'opencode'});
+  await apply(target, initial.approval, {runtime:'opencode'});
+  for (const op of registration.operations) {
+    await writeFile(path.join(config, op.path), op.content.replaceAll('\n', '\r\n'));
+  }
+  const crlf = await import(pathToFileURL(path.join(config,'skills/broke-harness/lib/manifest.mjs')));
+  const update = await crlf.preview(target, undefined, {update:true});
+  assert.deepEqual(update.operations.filter(op => op.action !== 'skip').map(op => op.path), []);
+  assert.equal(await readFile(path.join(target, 'AGENTS.md'),'utf8'), owner);
 });
 
 test('OpenCode registration creates a bootstrap command before any project harness exists and preserves settings', async t => {

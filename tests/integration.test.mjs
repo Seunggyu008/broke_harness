@@ -13,7 +13,7 @@ import { doctor } from '../skill/broke-harness/scripts/doctor.mjs';
 import { analyzeContractSync, matchesGlob } from '../skill/broke-harness/assets/runtime/tools/harness/run.mjs';
 
 const PLAN = 'docs/exec-plans/active/demo.md';
-const CONTRACT = { allowedPaths: ['src/**','docs/API.md'], verify: ['node --check src/main.mjs','git diff --check'], requiresDocs: true };
+const CONTRACT = { allowedPaths: ['src/**','docs/API.md'], verify: ['node check.mjs','git diff --check'], coverage: { 'AC-1': {test:1} }, requiresDocs: true };
 const planText = (status = 'approved', contract = CONTRACT) => `# Example\r\n- Status: \`${status}\`\r\n\r\n## Harness Contract\r\n\r\n\`\`\`json\r\n${JSON.stringify(contract)}\r\n\`\`\`\r\n\r\n## Acceptance Criteria\r\n\r\n- The module exports the new value and docs match.\r\n`;
 async function fixture(t) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'broke-harness-test-space repo-'));
@@ -29,6 +29,7 @@ async function fixture(t) {
   const ok = (script, ...args) => { const result = run(script, ...args); assert.equal(result.status, 0, result.stdout + result.stderr + result.error); return result; };
   const fail = (script, ...args) => { const result = run(script, ...args); assert.equal(result.status, 1, result.stdout + result.stderr); return result.stderr; };
   git('init','-q'); git('config','core.autocrlf','false');
+  await write('check.mjs', "import assert from 'node:assert/strict'; import {value} from './src/main.mjs'; import {readFileSync} from 'node:fs'; assert.ok(value > 1); assert.equal(readFileSync('docs/API.md','utf8').trim(), 'Value: ' + value);\n");
   await write('src/main.mjs','export const value = 1;\n');
   await write('docs/API.md','Value: 1\n');
   return { root, git, write, read, commit, run, ok, fail };
@@ -48,7 +49,7 @@ async function snapshot(root) {
 }
 function syntheticAudit(report) {
   return { outcome: 'clean', mustFix: [], shouldFix: [], acceptableRisk: [], feedbackAssessment: [], summary: 'Synthetic test fixture, no AI audit ran.',
-    acceptanceEvidence: report.acceptanceCriteria.map(c => ({ criterionId: c.id, evidenceType: 'automated', status: 'verified', evidence: 'Synthetic fixture validates artifact gates only.' })),
+    acceptanceEvidence: report.acceptanceCriteria.map(c => ({ criterionId: c.id, evidenceType: 'automated', test: 1, status: 'verified', evidence: 'Synthetic fixture validates artifact gates only.' })),
     generatedAt: new Date().toISOString(), planPath: report.planPath, harnessGeneratedAt: report.generatedAt, harnessChangeFingerprint: report.changeFingerprint };
 }
 

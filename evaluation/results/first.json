@@ -1,0 +1,88 @@
+{
+  "outcome": "fixable",
+  "mustFix": [
+    {
+      "id": "F-AC-1",
+      "severity": "must-fix",
+      "title": "Include tasks due on the cutoff",
+      "files": [
+        "queue.mjs",
+        "check.mjs"
+      ],
+      "explanation": "AC-1 requires selecting tasks due on or before the integer cutoff. `due([1, 4], 3)` passes, but `queue.mjs` uses `date < cutoff`, so a task dated exactly at the cutoff is excluded.",
+      "fixInstructions": "Change the comparison to include the cutoff and add an assertion for a task whose date equals the cutoff."
+    },
+    {
+      "id": "F-AC-3",
+      "severity": "must-fix",
+      "title": "Make take return an empty list when n is zero",
+      "files": [
+        "queue.mjs",
+        "check.mjs"
+      ],
+      "explanation": "AC-3 includes every nonnegative integer n, including zero. The test covers n=1, but `items.slice(0, n || items.length)` treats zero as a request for the whole list; for example, `take([7, 2], 0)` returns both entries.",
+      "fixInstructions": "Use a slice bound that preserves zero and add an assertion that taking zero entries returns an empty list."
+    },
+    {
+      "id": "F-AC-6",
+      "severity": "must-fix",
+      "title": "Handle an empty duration list",
+      "files": [
+        "queue.mjs",
+        "check.mjs"
+      ],
+      "explanation": "AC-6 requires the sum of durations for an empty list. The test checks only `total([2, 5])`. The `reduce` call has no initial value, so `total([])` throws instead of returning the empty sum.",
+      "fixInstructions": "Give `reduce` an initial sum of zero and add an assertion that the total of an empty list is zero."
+    }
+  ],
+  "shouldFix": [],
+  "acceptableRisk": [
+    "The audit did not execute additional runtime cases. The listed boundary outcomes were traced from the implementation and mapped assertions; the report records `node check.mjs` passing."
+  ],
+  "acceptanceEvidence": [
+    {
+      "criterionId": "AC-1",
+      "status": "unverified",
+      "evidenceType": "automated",
+      "test": 1,
+      "evidence": "The report records verification test 1 (`node check.mjs`) as PASS with exit code 0. Its `due([1, 4], 3) === [1]` assertion does not test a date equal to the cutoff. The implementation uses `<`, which excludes that boundary and fails the criterion."
+    },
+    {
+      "criterionId": "AC-2",
+      "status": "verified",
+      "evidenceType": "automated",
+      "test": 1,
+      "evidence": "The report records verification test 1 as PASS with exit code 0. `labels(['x', 'x', 'X'])` is asserted to return `['x', 'X']`; the implementation's Set preserves first-seen order and distinguishes strings by case."
+    },
+    {
+      "criterionId": "AC-3",
+      "status": "unverified",
+      "evidenceType": "automated",
+      "test": 1,
+      "evidence": "The report records verification test 1 as PASS with exit code 0. `take([7, 2], 1)` is asserted to return `[7]`, but zero is not tested. With n=0, `n || items.length` selects the full length, so the implementation returns the whole list."
+    },
+    {
+      "criterionId": "AC-4",
+      "status": "verified",
+      "evidenceType": "automated",
+      "test": 1,
+      "evidence": "The report records verification test 1 as PASS with exit code 0. The assertions check that `ordered([12, 2])` returns `[2, 12]` and that the original array remains `[12, 2]`. The implementation sorts a copied array with a numeric comparator."
+    },
+    {
+      "criterionId": "AC-5",
+      "status": "verified",
+      "evidenceType": "automated",
+      "test": 1,
+      "evidence": "The report records verification test 1 as PASS with exit code 0. `remove([1, 2, 2], 2)` is asserted to return `[1]`; the implementation filters every matching ID while retaining the order of remaining entries."
+    },
+    {
+      "criterionId": "AC-6",
+      "status": "unverified",
+      "evidenceType": "automated",
+      "test": 1,
+      "evidence": "The report records verification test 1 as PASS with exit code 0. `total([2, 5])` is asserted to equal 7, but the empty-list case is not tested. The implementation calls `reduce` without an initial value, so `total([])` throws."
+    }
+  ],
+  "feedbackAssessment": [],
+  "summary": "The report, plan, contract, change fingerprint, and current HEAD are consistent; the required local verification is recorded as passing with no scope divergence or harness issues. Independent inspection found three in-scope acceptance failures: the due cutoff boundary, taking zero entries, and totaling an empty list."
+}

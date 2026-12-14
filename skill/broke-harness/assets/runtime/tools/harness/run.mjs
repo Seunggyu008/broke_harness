@@ -55,6 +55,8 @@ async function main() {
 
     validatePlanStatus(planStatus, planPath, options.ci);
     validateContract(contract, planPath);
+    const historical = options.ci && planStatus === "done" && contract.coverage === undefined;
+    if (!historical) validateCoverage(contract, acceptanceCriteria);
     if (!options.base) {
       await checkPlanState(repoRoot, planPath, headRevision, contract, acceptanceCriteria);
     }
@@ -339,6 +341,45 @@ export function validateContract(contract, planPath) {
   }
 }
 
+// These are common, unambiguous static checks. A command name cannot establish
+// what a custom runner asserts. The independent auditor inspects the actual tests.
+const STATIC_CHECKS = [
+  /^node(?:\.exe)?\s+(?:--check|-c)(?:\s|$)/i,
+  /^git\s+diff\s+--check(?:\s|$)/i,
+  /^python[\d.]*(?:\.exe)?\s+-m\s+(?:py_compile|compileall)(?:\s|$)/i,
+  /^(?:npx\s+)?(?:tsc|eslint|prettier)(?:\s|$)/i,
+  /^(?:npm|pnpm|yarn)\s+(?:run\s+)?(?:lint|typecheck|format|build)(?::\S+)?(?:\s|$)/i,
+  /^(?:dotnet|go|cargo)\s+(?:build|check|fmt|vet)(?:\s|$)/i,
+  /^\S+\s+--(?:version|help)$/i,
+];
+
+function staticOnly(command) {
+  const checks = command.trim().split(/\s*(?:&&|\|\||;|\r?\n)\s*/).filter(Boolean);
+  return checks.every(check => STATIC_CHECKS.some(pattern => pattern.test(check)));
+}
+
+export function validateCoverage({ coverage, verify }, criteria) {
+  if (!coverage || typeof coverage !== "object" || Array.isArray(coverage) ||
+      Object.keys(coverage).length !== criteria.length || criteria.some(({ id }) => !Object.hasOwn(coverage, id))) {
+    throw new Error("Harness Contract coverage must map every AC ID exactly once. Amend the plan and obtain approval before starting.");
+  }
+  const concrete = text => typeof text === "string" && text.trim() && !/^(?:<.*>|todo|tbd|n\/a)$/i.test(text.trim());
+  for (const { id } of criteria) {
+    const entry = coverage[id];
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new Error(`Invalid coverage for ${id}.`);
+    if (Object.hasOwn(entry, "test")) {
+      if (Object.keys(entry).length !== 1 || !Number.isInteger(entry.test) || entry.test < 1 || entry.test > verify.length) {
+        throw new Error(`${id} needs a single 1-based test index into verify.`);
+      }
+      if (staticOnly(verify[entry.test - 1])) {
+        throw new Error(`${id} maps to a syntax or static check. Provide a behavioral test or justify an alternative check.`);
+      }
+    } else if (Object.keys(entry).length !== 2 || !concrete(entry.reason) || !concrete(entry.check)) {
+      throw new Error(`${id} requires a behavioral test or a reason automation is unavailable and an alternative check.`);
+    }
+  }
+}
+
 export function documentationRules() {
   let config;
   try {
@@ -609,6 +650,9 @@ function formatMarkdown(report) {
   lines.push("", "## Acceptance Criteria");
   for (const criterion of report.acceptanceCriteria) {
     lines.push(`- ${criterion.id}: ${criterion.text}`);
+    const entry = report.harnessContract.coverage?.[criterion.id];
+    if (entry?.test) lines.push(`  - Behavioral test #${entry.test} — \`${report.harnessContract.verify[entry.test - 1]}\``);
+    else if (entry) lines.push(`  - Automation exception — ${entry.reason}`, `  - Required check — ${entry.check}`);
   }
 
   lines.push("", "## Verification");

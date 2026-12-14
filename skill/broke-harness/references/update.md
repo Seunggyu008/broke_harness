@@ -1,5 +1,7 @@
 # Upgrade an installed harness
 
+Version 0.4 adds required per-criterion coverage. Before upgrading, check for in-progress plans. Finish them with their current harness first or agree on a migration with the user. Existing plans are never rewritten by the updater. For older drafts and approved plans, add coverage using the new template and obtain approval before starting. Never silently edit a pinned contract.
+
 1. Resolve the selected workspace and use `node <skill>/scripts/update.mjs --target <workspace> --dry-run` from the current skill bundle. An installed configuration and supported manifest are required. If they are missing, use `init` for a fresh installation or inspect the legacy harness for manual reconciliation.
 2. Review the proposed creates, replacements, removals, and conflicts. The manifest establishes which harness files were installed. An unchanged owned file can be replaced or retired, a missing canonical file can be restored, and a locally edited owned file that differs from the new bundle requires reconciliation. Existing application files, owner documentation, active and archived plans, and custom configuration are preserved. The upgrade migrates the previous built-in fix limit from 3 to 5. The `/.tmp/` ignore rule is maintained for local workflow artifacts.
 3. For a conflict-free preview, apply with `node <skill>/scripts/update.mjs --target <workspace> --approve <preview.approval>`. If files changed since the preview, review a fresh one. The update uses the current local skill bundle and makes no Git changes.

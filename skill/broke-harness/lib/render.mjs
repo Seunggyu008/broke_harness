@@ -5,11 +5,15 @@ import { renderAgents } from '../adapters/opencode/render.mjs';
 import { json, readOptional } from './safe-files.mjs';
 
 export const bundle = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+async function readAsset(file) {
+  return (await readFile(file, 'utf8')).replaceAll('\r\n', '\n');
+}
+
 async function collect(directory, prefix, result) {
   for (const item of (await readdir(directory, { withFileTypes: true })).sort((a,b) => a.name.localeCompare(b.name))) {
     if (item.isSymbolicLink()) throw new Error('Symlink in skill assets refused');
     if (item.isDirectory()) await collect(path.join(directory, item.name), `${prefix}${item.name}/`, result);
-    else result.set(`${prefix}${item.name}`, await readFile(path.join(directory, item.name), 'utf8'));
+    else result.set(`${prefix}${item.name}`, await readAsset(path.join(directory, item.name)));
   }
 }
 
@@ -27,7 +31,7 @@ async function renderProjectDocumentation(files, project, profile) {
     const starter = `docs/${folder}/README.md`;
     const file = [...projectDocs].find(name => name.toLowerCase() === starter.toLowerCase()) ?? starter;
     if (!files.has(file) && await readOptional(profile.root, file) === null) {
-      files.set(file, await readFile(path.join(bundle, 'assets/project-docs', folder, 'README.md'), 'utf8'));
+      files.set(file, await readAsset(path.join(bundle, 'assets/project-docs', folder, 'README.md')));
     }
     projectDocs.delete(file);
     sectionLinks.push(`- [${title}](${file.slice(5)}): ${description}`);
@@ -46,7 +50,7 @@ async function renderProjectDocumentation(files, project, profile) {
 
 export async function render(config, profile) {
   const files = new Map();
-  files.set('.broke-harness/provenance.json', await readFile(path.join(bundle, 'assets/SOURCE.json'), 'utf8'));
+  files.set('.broke-harness/provenance.json', await readAsset(path.join(bundle, 'assets/SOURCE.json')));
   await collect(path.join(bundle, 'assets/runtime'), '', files);
   await collect(path.join(bundle, 'assets/docs'), 'docs/', files);
   files.set('docs/exec-plans/active/.gitkeep', '');
@@ -68,7 +72,7 @@ export async function render(config, profile) {
   }
   if (config.runtime !== 'opencode') {
     files.set('broke-harness.config.json', json(config));
-    files.set('.broke-harness/WORKFLOW.md', await readFile(path.join(bundle, 'references/workflow.md'), 'utf8'));
+    files.set('.broke-harness/WORKFLOW.md', await readAsset(path.join(bundle, 'references/workflow.md')));
     return files;
   }
   await collect(path.join(bundle, 'assets/opencode/commands'), '.opencode/commands/', files);
@@ -82,11 +86,11 @@ export async function render(config, profile) {
     next = next.replaceAll('Read `docs/INDEX.md`.', 'Read the existing documentation index when present.').replaceAll('Read `AGENTS.md`', 'Read the existing `AGENTS.md` (or `AGENT.md`) when present');
     files.set(file, next);
   }
-  for (const name of ['safe-files.mjs','configuration.mjs']) files.set(`.broke-harness/lib/${name}`, await readFile(path.join(bundle, 'lib', name), 'utf8'));
-  files.set('.broke-harness/adapters/opencode/policy.mjs', await readFile(path.join(bundle, 'adapters/opencode/policy.mjs'), 'utf8'));
+  for (const name of ['safe-files.mjs','configuration.mjs']) files.set(`.broke-harness/lib/${name}`, await readAsset(path.join(bundle, 'lib', name)));
+  files.set('.broke-harness/adapters/opencode/policy.mjs', await readAsset(path.join(bundle, 'adapters/opencode/policy.mjs')));
   files.set('.broke-harness/opencode.json', json(renderAgents(config)));
   files.set('broke-harness.config.json', json(config));
-  files.set('.broke-harness/WORKFLOW.md', await readFile(path.join(bundle, 'references/workflow.md'), 'utf8'));
+  files.set('.broke-harness/WORKFLOW.md', await readAsset(path.join(bundle, 'references/workflow.md')));
   files.set('.opencode/plugins/broke-harness.js', `import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { authorize, roleFor, persistAuditReceipt } from '../../.broke-harness/adapters/opencode/policy.mjs';

@@ -2,7 +2,7 @@
 
 The user owns Git initialization, the initial baseline commit, branches and pushes. Installation accepts a normal folder. The deterministic execution-plan tools use Git diff and HEAD, so the user must establish a clean committed baseline before starting the first plan. Keep implementation uncommitted until the user approves completion and its local commit.
 
-Use /write-plan, or ask any agent to write a draft under docs/exec-plans/active/ using TEMPLATE.md. The user reviews and approves its status. Coordinate materially overlapping active plans before authoring. Read the root AGENT.md/AGENTS.md and ARCHITECTURE.md, then select relevant project docs through docs/INDEX.md.
+Use /write-plan, or ask any agent to write a draft under docs/exec-plans/active/ using TEMPLATE.md. Map each criterion to a behavioral test in the ordered verify list or justify an alternative check. The user reviews the coverage and approves the plan. Coordinate materially overlapping active plans before authoring. Read the root AGENT.md/AGENTS.md and ARCHITECTURE.md, then select relevant project docs through docs/INDEX.md.
 
 Run /start-plan --plan docs/exec-plans/active/<file>.md using the agent chosen by the user. It starts or resumes the pinned plan, implements within allowedPaths and runs ordered verification. After a passing harness it delegates a fresh read-only audit. A fixer handles verification failures and confirmed audit findings, with five total attempts across both. The agent reruns the full harness after each fix and delegates a fresh audit once it passes. Ask about clarification or divergence before dependent changes. Scope, baseline, failed verification and stale evidence remain blockers.
 

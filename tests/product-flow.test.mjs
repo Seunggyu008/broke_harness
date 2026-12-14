@@ -42,7 +42,7 @@ const blueprint = {
 const PLAN = 'docs/exec-plans/active/task.md';
 const HARNESS_ARGS = [PLAN, '--harness', '.tmp/harness-report.json'];
 const COMPLETION_ARGS = [...HARNESS_ARGS, '--audit', '.tmp/audit-result.json'];
-const contract = {allowedPaths:['src/**','docs/STORAGE.md'],verify:['node --check src/main.mjs'],requiresDocs:true};
+const contract = {allowedPaths:['src/**','docs/STORAGE.md'],verify:[`node --input-type=module -e "import { tasks } from './src/main.mjs'; import assert from 'node:assert/strict'; assert.ok(Array.isArray(tasks) && tasks.length>0)"`],coverage:{'AC-1':{test:1}},requiresDocs:true};
 const plan = '# Task\n- Status: `approved`\n\n## Harness Contract\n\n```json\n' + JSON.stringify(contract) + '\n```\n\n## Acceptance Criteria\n\n- Tasks can be represented by the local module.\n';
 
 async function writeSyntheticAudit(f, report) {
@@ -52,7 +52,7 @@ async function writeSyntheticAudit(f, report) {
     planPath:report.planPath, generatedAt:report.generatedAt,
     harnessGeneratedAt:report.generatedAt, harnessChangeFingerprint:report.changeFingerprint,
     acceptanceEvidence:report.acceptanceCriteria.map(({id}) => ({
-      criterionId:id, evidenceType:'automated', status:'verified', evidence:'Fixture verification passed.',
+      criterionId:id, evidenceType:'automated', test:1, status:'verified', evidence:'Fixture verification passed.',
     })),
   }));
 }
@@ -93,6 +93,21 @@ test('a docs-only folder is new, exposes actual source contents, and installs ha
   assert.equal(health.status, 'PASS', JSON.stringify(health));
   assert.ok(health.warnings.some(w => w.includes('Git is not initialized')));
   assert.ok((await preview(f.root)).operations.every(o => o.action === 'skip'));
+});
+
+test('workspace metadata preserves the bootstrap choice while real files still prevent scaffolding', async t => {
+  const f = await folder(t);
+  const settings = '{"editor.tabSize":2}\r\n';
+  await f.write('.vscode/settings.json', settings);
+  await f.write('.vscode/extensions.json', '{}');
+  await f.write('desktop.ini', '');
+  assert.equal((await inspect(f.root)).bootstrapChoiceRequired, true);
+  f.git('init', '-q');
+  f.commit();
+  assert.equal((await preview(f.root, blueprint)).profile.kind, 'new-project');
+  await f.write('.vscode/custom.mjs', 'export const owner = true;');
+  await assert.rejects(preview(f.root, blueprint), /Existing projects/);
+  assert.equal(await f.read('.vscode/settings.json'), settings);
 });
 
 test('approved full bootstrap installs authored project/docs, validates its check, and preserves later owner edits', async t => {

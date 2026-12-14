@@ -80,6 +80,26 @@ test("validateCompletionArtifacts accepts fresh artifacts for the current diff",
   );
 });
 
+test("completion rechecks coverage and links each audit observation to its approved method", () => {
+  const input = createValidationInput();
+  const contract = input.harnessReport.harnessContract;
+  const item = input.auditResult.acceptanceEvidence[0];
+  const validate = () => validateCompletionArtifacts(input);
+  item.test = 2;
+  assert.throws(validate, /linked to test #1/);
+  delete item.test;
+  assert.throws(validate, /linked to test #1/);
+  contract.verify[0] = input.harnessReport.verification[0].command = "node --check example.mjs";
+  assert.throws(validate, /static check/);
+  contract.coverage["AC-1"] = {reason: "Device unavailable", check: "Review device recording"};
+  assert.throws(validate, /alternative check/);
+  item.evidenceType = "manual";
+  item.evidence = "Device recording shows a successful reconnect.";
+  assert.doesNotThrow(validate);
+  item.test = 1;
+  assert.throws(validate, /alternative check/);
+});
+
 test("validateCompletionArtifacts rejects a harness from an earlier diff", () => {
   const input = createValidationInput();
   input.harnessReport.changeFingerprint = "sha256:stale";
@@ -178,7 +198,7 @@ function createValidationInput() {
         {
           criterionId: "AC-1",
           evidence: "The focused automated test passed.",
-          evidenceType: "automated",
+          evidenceType: "automated", test: 1,
           status: "verified",
         },
       ],
@@ -209,11 +229,11 @@ function createValidationInput() {
       changedFiles: [PLAN_PATH, "example.txt"],
       scopeFiles: ["example.txt"],
       scope: { hasDivergence: false, outsideScopeFiles: [] },
-      harnessContract: { allowedPaths: ["example.txt"], verify: ["node --check example.txt"], requiresDocs: false },
+      harnessContract: { allowedPaths: ["example.txt"], verify: ["node --test example.test.mjs"], coverage: { "AC-1": { test: 1 } }, requiresDocs: false },
       docsChanged: false,
       contractSync: { detected: false, backendFiles: [], frontendFiles: [], docsFiles: [], docsRequired: false, docsSatisfied: true },
       issues: [],
-      verification: [{ command: "node --check example.txt", status: "PASS", exitCode: 0 }],
+      verification: [{ command: "node --test example.test.mjs", status: "PASS", exitCode: 0 }],
     },
     nowMs: NOW,
     planPath: PLAN_PATH,

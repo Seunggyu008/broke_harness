@@ -11,6 +11,7 @@ import {
   parseHarnessContract,
   parsePlanStatus,
   validateContract,
+  validateCoverage,
 } from "../harness/run.mjs";
 import { checkPlanState, writePlanState } from "./plan-state.mjs";
 
@@ -45,6 +46,7 @@ async function main() {
   const contract = parseHarnessContract(planText);
   validateContract(contract, relativePath);
   const criteria = parseAcceptanceCriteria(planText);
+  validateCoverage(contract, criteria);
   const changedFiles = (await getChangedFiles(repoRoot)).filter((file) => file !== relativePath);
   const forbidden = currentStatus === "approved"
     ? changedFiles

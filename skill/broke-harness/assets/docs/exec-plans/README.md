@@ -13,6 +13,14 @@ Read AGENT.md or AGENTS.md and ARCHITECTURE.md, then use docs/INDEX.md to select
 
 allowedPaths is the sole edit scope; prose does not expand it. verify is the ordered required command list, run from the repository root. requiresDocs requires a Markdown change; configured documentation-sync rules may require specific docs. Acceptance Criteria uses concrete top-level bullets assigned stable AC IDs. Ask for amendment and re-approval if scope, contract or criteria must change.
 
+### Verification coverage
+
+Every active plan needs a `coverage` object in the Harness Contract. Use each acceptance criterion ID exactly once. For example, with `"verify": ["node --check add.mjs", "node --test add.test.mjs"]`, use `"coverage": {"AC-1": {"test": 2}}`. Multiple criteria can reference the same command when it asserts each outcome. A syntax check alone cannot catch subtraction in an addition function.
+
+Where automation is unavailable or inapplicable, use a specific `reason` and alternative `check` instead of `test`. The reviewer must verify the observation before completion. A missing required observation blocks completion. Separate optional runtime observations remain advisory. An audit must include the same one-based `test` number and `evidenceType` of `automated` for test-backed criteria. An exception requires `audit` or `manual` evidence with no test number.
+
+The harness rejects common static commands as behavioral evidence. An independent auditor inspects the actual assertions and their results, including custom scripts whose names cannot establish coverage.
+
 ## Deterministic helpers
 
 Installation can precede Git. Before starting a real plan, the user initializes Git and commits the scaffold/harness as a clean baseline. Approved completion with --commit-message stages and commits plan changes. Outside an in-progress plan, `/commit [--plan <path>]` commits already staged changes with a subject such as `refactor/Simplify task storage`. Starting approved work permits only the selected plan as an uncommitted file; resume permits scoped pending changes and rejects baseline/contract drift. Keep implementation uncommitted until archival so the complete diff remains visible. An earlier commit during execution needs explicit baseline reconciliation.
@@ -25,7 +33,7 @@ node tools/exec-plans/complete-plan.mjs docs/exec-plans/active/<file>.md --harne
 
 The harness writes .tmp/harness-report.json, .tmp/harness-summary.md, scoped diff evidence and command logs. Passing labels cannot override failed command details, scope divergence or missing docs. Completion rechecks the current plan, contract, HEAD, fingerprint, ordered results and 24-hour freshness. Changes invalidate evidence and require a new harness run, a fresh audit and approval. Comparison-only reports cannot complete a plan. If Git fails after archival, the helper reports that completion passed but the commit failed, preserving files and any staging. Resolve the cause and finish the scoped commit without rerunning archival; never claim a failed commit succeeded.
 
-The audit must have empty finding arrays, verified evidence for every criterion and the current harness run's timestamp and fingerprint. Record missing browser or device observation as residual uncertainty.
+The audit must have empty finding arrays, verified evidence for every criterion and the current harness run's timestamp and fingerprint. Record missing optional browser or device observations as residual uncertainty.
 
 /update-docs is separately user-invoked for maintained documentation cleanup. It does not rewrite execution-plan history or silently change approved contracts. Before archival, account for inbound links to the active plan within authorized scope.
 
