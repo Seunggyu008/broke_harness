@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { preview, apply, version } from '../skill/broke-harness/lib/manifest.mjs';
+import { preview, apply, upgrade, version } from '../skill/broke-harness/lib/manifest.mjs';
 import { inspect } from '../skill/broke-harness/lib/profile.mjs';
 import { resolveConfiguration } from '../skill/broke-harness/lib/configuration.mjs';
 import { workspace, parseJSONC, hash, json } from '../skill/broke-harness/lib/safe-files.mjs';
@@ -27,6 +27,46 @@ async function folder(t) {
   await write('architecture.md', '# Architecture\nLocal Node modules; persistence stays behind an adapter.\n');
   return { root, write, read, git, run, ok, commit };
 }
+test('compact views preserve hashes, conflicts and pre-existing index on nested Unicode paths', async t => {
+  const f = await folder(t);
+  const name = 'client (v2) 프로젝트';
+  const target = path.join(f.root, name);
+  await f.write(name + '/AGENTS.md', '# Owner');
+  await f.write(name + '/ARCHITECTURE.md', '# Existing');
+  await f.write(name + '/app.js', 'initial');
+  const git = (...args) => f.git('-C', name, ...args);
+  git('init', '-q');
+  git('add','.');
+  git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','Baseline');
+  await f.write(name + '/app.js', 'staged');
+  git('add','app.js');
+  await f.write(name + '/app.js', 'working');
+  const staged = git('diff','--cached');
+  const head = git('rev-parse','HEAD');
+  const run = (script, ...args) => JSON.parse(execFileSync(process.execPath, [
+    fileURLToPath(new URL('../skill/broke-harness/scripts/' + script + '.mjs', import.meta.url)),
+    '--target', name, ...args,
+  ], {cwd:f.root, encoding:'utf8'}));
+  for (const script of ['install','update']) {
+    const full = run(script, '--dry-run');
+    const summary = run(script, '--dry-run', '--summary');
+    const single = run(script, '--dry-run', '--diff', 'tools/harness/run.mjs');
+    assert.equal(summary.approval, full.approval);
+    assert.equal(single.approval, full.approval);
+    assert.equal(single.diff, full.operations.find(op => op.path === single.path).diff);
+    assert.equal(summary.operations, undefined);
+    run(script, '--approve', summary.approval);
+    assert.equal(git('diff','--cached'), staged);
+    assert.equal(git('rev-parse','HEAD'), head);
+    assert.equal(await f.read(name + '/app.js'), 'working');
+  }
+  for (const p of ['docs/exec-plans/README.md','.broke-harness/commands/commit.md']) await f.write(name + '/' + p, 'owner');
+  const blocked = run('update','--dry-run','--summary');
+  assert.deepEqual(blocked.conflicts.sort(), ['.broke-harness/commands/commit.md','docs/exec-plans/README.md']);
+  await assert.rejects(upgrade(target, blocked.approval), /conflict/i);
+  assert.equal(await f.read(name + '/docs/exec-plans/README.md'), 'owner');
+});
+
 const blueprint = {
   bootstrap: 'project',
   project: {
@@ -386,7 +426,7 @@ test('OpenCode docs maintenance allows docs-only edits and patches, denies code/
   const f = await folder(t);
   const p = await preview(f.root,{runtime:'opencode'}); await apply(f.root,p.approval,{runtime:'opencode'});
   const {default: plugin} = await import(pathToFileURL(path.join(f.root,'.opencode/plugins/broke-harness.js')));
-  const hooks = await plugin({directory:f.root,client:{}});
+  const hooks = await plugin.server({directory:f.root,client:{}});
   const config = JSON.parse(await f.read('broke-harness.config.json'));
   const { agent } = JSON.parse(await f.read('.broke-harness/opencode.json'));
   assert.equal(agent[config.roles.implement.agent].steps, 150);

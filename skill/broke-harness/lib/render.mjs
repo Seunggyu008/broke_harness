@@ -87,55 +87,10 @@ export async function render(config, profile) {
     files.set(file, next);
   }
   for (const name of ['safe-files.mjs','configuration.mjs']) files.set(`.broke-harness/lib/${name}`, await readAsset(path.join(bundle, 'lib', name)));
-  files.set('.broke-harness/adapters/opencode/policy.mjs', await readAsset(path.join(bundle, 'adapters/opencode/policy.mjs')));
+  for (const name of ['policy.mjs','v2.mjs']) files.set(`.broke-harness/adapters/opencode/${name}`, await readAsset(path.join(bundle, 'adapters/opencode', name)));
+  files.set('.opencode/plugins/broke-harness.js', await readAsset(path.join(bundle, 'assets/opencode/plugins/broke-harness.mjs')));
   files.set('.broke-harness/opencode.json', json(renderAgents(config)));
   files.set('broke-harness.config.json', json(config));
   files.set('.broke-harness/WORKFLOW.md', await readAsset(path.join(bundle, 'references/workflow.md')));
-  files.set('.opencode/plugins/broke-harness.js', `import { readFile } from 'node:fs/promises';
-import path from 'node:path';
-import { authorize, roleFor, persistAuditReceipt } from '../../.broke-harness/adapters/opencode/policy.mjs';
-import { resolveConfiguration } from '../../.broke-harness/lib/configuration.mjs';
-import { safePath } from '../../.broke-harness/lib/safe-files.mjs';
-
-export default async ({ directory, client }) => {
-  const root = directory;
-  const config = resolveConfiguration(JSON.parse(await readFile(await safePath(root, 'broke-harness.config.json'), 'utf8')));
-  const overlay = JSON.parse(await readFile(await safePath(root, '.broke-harness/opencode.json'), 'utf8'));
-  const agents = new Map(), pending = new Map();
-  return {
-    config: async (effective) => {
-      effective.agent ??= {};
-      for (const [name, definition] of Object.entries(overlay.agent)) {
-        if (effective.agent[name] && JSON.stringify(effective.agent[name]) !== JSON.stringify(definition)) throw new Error('Existing agent conflicts with harness role: ' + name);
-        effective.agent[name] = definition;
-      }
-    },
-    'chat.params': async (input) => {
-      agents.set(input.sessionID, input.agent);
-      const role = roleFor(config, input.agent);
-      if (role && config.roles[role]) {
-        const selected = config.roles[role];
-        if (input.model.providerID !== selected.provider || input.model.id !== selected.model) throw new Error('Selected role model unavailable or overridden; no silent fallback');
-      }
-    },
-    'tool.execute.before': async (input, output) => {
-      const agent = agents.get(input.sessionID);
-      const role = roleFor(config, agent);
-      if (agent && !role) return; // Existing unrelated agents retain their own policy.
-      await authorize({ root, config, role, tool: input.tool, args: output.args });
-      if (input.tool === 'task' && output.args.subagent_type === config.roles.audit.agent) {
-        const report = JSON.parse(await readFile(await safePath(root, '.tmp/harness-report.json'), 'utf8'));
-        pending.set(input.callID, { fingerprint: report.changeFingerprint, generatedAt: report.generatedAt });
-      }
-    },
-    'tool.execute.after': async (input, output) => {
-      const receipt = pending.get(input.callID);
-      if (!receipt) return;
-      pending.delete(input.callID);
-      await persistAuditReceipt(root, config, input, output, receipt);
-    },
-  };
-};
-`);
   return files;
 }

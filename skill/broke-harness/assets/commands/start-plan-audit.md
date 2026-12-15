@@ -6,6 +6,8 @@ Audit the current scoped implementation against each acceptance criterion. Repor
 
 Read the Harness Contract coverage map. For each test index (one-based in verify), inspect the actual assertion, its inputs and the ordered result. Trace boundary cases against the implementation and challenge assumptions even when the command passed. A static check, skipped test or assertion unrelated to the criterion cannot establish behavior. Report a concrete counterexample for each defect when possible. For a reason/check exception, evaluate the justification and verify the specified alternative from actual evidence. If evidence is insufficient, mark the criterion unverified and return fixable when repair is in scope or blocked when an amendment or outside observation is needed.
 
+Check whether the risk classification fits the affected behavior. For an explicit standard risk include `riskEvidence` with your boundary analysis. For critical risk use that field to cite the observed result of the required check and include the numeric `riskTest` matching `risk.test` when specified. Block for missing required observations or a scope amendment. For every regression criterion include `regressionEvidence` keyed by AC ID. Compare the original assertion failure and passing logs against the same test and implementation. Reject setup errors, skipped checks, unrelated failures, edited implementation disguised as tests, and markers without meaningful assertions. Verify approved exceptions from actual observations.
+
 Return exactly one JSON object, without fences or surrounding prose:
 
 - outcome: clean, fixable, or blocked.
@@ -17,4 +19,4 @@ Return exactly one JSON object, without fences or surrounding prose:
 
 clean requires empty finding arrays and all criteria verified. fixable means confirmed in-scope corrections exist. blocked means prerequisites are unavailable or a correction needs scope amendment. Return the assessment to the active /start-plan caller, which owns fixer delegation. If the user supplied feedback directly and the host cannot return your result to that caller, give the user the assessment to bring back to the active /start-plan session. Any disputed point pauses the whole batch for the user to take back to the reviewer.
 
-The caller persists a clean result with generatedAt, planPath, harnessGeneratedAt, and harnessChangeFingerprint bound to the current report. In OpenCode, the policy hook appends the validated enriched object to the child task result for the caller to persist.
+The caller persists a clean result with generatedAt, planPath, harnessGeneratedAt, and harnessChangeFingerprint bound to the current report. In OpenCode V2, the adapter writes `.tmp/broke-audit-receipt.json` with the validated enriched object when the parent receives the completed background result; the caller persists its `auditJSON` value exactly to `.tmp/audit-result.json`.

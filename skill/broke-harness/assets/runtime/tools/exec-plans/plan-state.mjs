@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -49,7 +49,9 @@ export async function writePlanState(repoRoot, planPath, headRevision, contract,
     harnessContract: contract,
     acceptanceCriteria: criteria,
     startedAt: new Date().toISOString(),
+    executionId: randomUUID(),
     configurationHash: await configurationHash(repoRoot),
   };
   await writeFile(target, `${JSON.stringify(state, null, 2)}\n`, "utf8");
+  return state;
 }

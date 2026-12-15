@@ -42,6 +42,7 @@ This section explains the implementation. It does not add edit scope beyond `Har
 
 ```json
 {
+  "risk": { "level": "standard", "reason": "<affected behavior and impact>" },
   "allowedPaths": [
     "<reviewed repository-relative path or glob>"
   ],
@@ -55,6 +56,8 @@ This section explains the implementation. It does not add edit scope beyond `Har
   "requiresDocs": true
 }
 ```
+
+Choose light, standard or critical based on consequences. Critical needs an additional `check` describing a specific integration or boundary observation, optionally a one-based behavioral `test`. For a fix, add a `regression` map for every corrected defect. See the [guide](README.md) for required proof and exception formats.
 
 `allowedPaths` is the sole edit and audit scope. `verify` is the sole required-command list. Commands run from the repository root. The plan file itself is excluded from scope checks.
 

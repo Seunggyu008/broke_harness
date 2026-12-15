@@ -217,7 +217,7 @@ test('actual OpenCode plugin hook denies audit writes/shell/MCP/delegation and e
   await f.write(PLAN,planText()); f.ok('tools/exec-plans/start-plan.mjs',PLAN);
   const { default: plugin } = await import(pathToFileURL(path.join(f.root,'.opencode/plugins/broke-harness.js')));
   const config = JSON.parse(await f.read('broke-harness.config.json'));
-  const hooks = await plugin({ directory:f.root, client:{} });
+  const hooks = await plugin.server({ directory:f.root, client:{} });
   const effective = { formatter:{ keep:true }, mcp:{ owner:true }, agent:{ unrelated:{ model:'keep' } } };
   await hooks.config(effective);
   assert.equal(effective.formatter.keep,true); assert.equal(effective.mcp.owner,true); assert.equal(effective.agent.unrelated.model,'keep');
@@ -247,8 +247,14 @@ test('actual OpenCode plugin hook denies audit writes/shell/MCP/delegation and e
   await assert.rejects(invoke('task',{subagent_type:config.roles.audit.agent,task_id:'existing'}),/fresh task/);
   await f.write('src/main.mjs','export const value = ;\n'); await f.write('docs/API.md','Value: 2\n');
   f.fail('tools/harness/run.mjs','--plan',PLAN);
-  const fix = {subagent_type:config.roles.fix.agent};
+  const fix = {subagent_type:config.roles.fix.agent, prompt:'Hypothesis: Invalid syntax\nApproach: Restore assignment\nUncertainty: Runtime value'};
+  await invoke('bash',{command:'node tools/harness/run.mjs --plan '+PLAN+' --reproduce'});
+  await invoke('shell',{command:'node tools/harness/metrics.mjs --plan '+PLAN+' --history'});
+  await assert.rejects(invoke('shell',{command:'node tools/harness/metrics.mjs --plan '+PLAN+' --fix'}),/canonical/);
   await invoke('task',fix);
+  const metrics = await import(pathToFileURL(path.join(f.root,'tools/harness/execution.mjs')));
+  const first = await metrics.metrics(f.root);
+  assert.equal(first.executions[0].attempts[0].approach,'Restore assignment');
   await f.write('src/main.mjs','export const value = 2;\n');
   f.ok('tools/harness/run.mjs','--plan',PLAN);
   const args = {subagent_type:config.roles.audit.agent,prompt:'Independent fixture audit',description:'fixture'};
@@ -259,6 +265,9 @@ test('actual OpenCode plugin hook denies audit writes/shell/MCP/delegation and e
   const result = { metadata:{sessionId:'fresh-child'},output:'<task id="fresh-child" state="completed">\n<task_result>\n' + JSON.stringify(syntheticAudit(report)) + '\n</task_result>\n</task>' };
   await hooks['tool.execute.after']({sessionID:'orchestrator',tool:'task',callID:'audit-call',args},result);
   const receipt = JSON.parse(await f.read('.tmp/broke-audit-receipt.json'));
+  const afterAudit = await metrics.metrics(f.root);
+  assert.equal(afterAudit.firstAuditCleanRate,1);
+  assert.equal(afterAudit.verifiedAfterFix,1);
   await invoke('write',{filePath:'.tmp/audit-result.json',content:receipt.auditJSON});
   await f.write('.tmp/audit-result.json',receipt.auditJSON);
   const completionCommand = currentReport => `node tools/exec-plans/complete-plan.mjs ${PLAN} --harness .tmp/harness-report.json --audit .tmp/audit-result.json --approve ${currentReport.changeFingerprint}`;
@@ -288,7 +297,7 @@ test('actual OpenCode plugin hook denies audit writes/shell/MCP/delegation and e
   await assert.rejects(invoke('bash',{command:completionCommand(report)}),/Complete the latest independent audit/);
   for (let attempt = 2; attempt <= 5; attempt++) await invoke('task',fix);
   await assert.rejects(invoke('task',fix),/All 5 combined fix attempts/);
-  const freshHooks = await plugin({directory:f.root,client:{}});
+  const freshHooks = await plugin.server({directory:f.root,client:{}});
   await freshHooks['chat.params']({sessionID:'resumed',agent:'broke-orchestrator',model:model('implement')});
   await assert.rejects(freshHooks['tool.execute.before']({sessionID:'resumed',tool:'task'},{args:fix}),/All 5 combined fix attempts/);
 

@@ -15,6 +15,8 @@ import {
 } from "../harness/run.mjs";
 import { checkPlanState, writePlanState } from "./plan-state.mjs";
 
+import { record } from '../harness/execution.mjs';
+
 const EXECUTABLE_STATUSES = new Set(["approved", "in-progress"]);
 const scriptPath = fileURLToPath(import.meta.url);
 const repoRoot = path.resolve(path.dirname(scriptPath), "..", "..");
@@ -58,12 +60,13 @@ async function main() {
   }
   const headRevision = await getHeadRevision(repoRoot);
   if (currentStatus === "in-progress") {
-    const state = await checkPlanState(repoRoot, relativePath, headRevision, contract, criteria);
+    let state = await checkPlanState(repoRoot, relativePath, headRevision, contract, criteria);
     if (!state) {
       // Adopt older in-progress plans only after all pending paths pass scope checks.
-      await writePlanState(repoRoot, relativePath, headRevision, contract, criteria);
+      state = await writePlanState(repoRoot, relativePath, headRevision, contract, criteria);
       console.log(`Adopted a start record for older in-progress plan ${relativePath} after pending-path validation.`);
     }
+    await record(repoRoot, state, { kind: 'resumed' });
     console.log(`Plan resumed: ${relativePath}; ${changedFiles.length} scoped pending files. Rerun the harness and a fresh audit before completion.`);
     return;
   }
@@ -73,8 +76,9 @@ async function main() {
     "$1in-progress$2",
   );
 
-  await writePlanState(repoRoot, relativePath, headRevision, contract, criteria);
+  const state = await writePlanState(repoRoot, relativePath, headRevision, contract, criteria);
   await writeFile(absolutePath, updatedText, "utf8");
+  await record(repoRoot, state, { kind: 'started' });
   console.log(`Plan status updated: approved -> in-progress (${relativePath})`);
 }
 

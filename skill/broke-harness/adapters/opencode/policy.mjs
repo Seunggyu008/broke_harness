@@ -8,6 +8,9 @@ import { getHeadRevision, getChangedFiles, computeChangeFingerprint } from '../.
 import { checkPlanState } from '../../../tools/exec-plans/plan-state.mjs';
 import { isPlanCommitSubject } from '../../../tools/exec-plans/commit.mjs';
 import { validateCompletionArtifacts, validatePassingHarness } from '../../../tools/exec-plans/complete-plan.mjs';
+import { parseAuditPayload } from './v2.mjs';
+
+import { record, fixEvent, recordAudit } from '../../../tools/harness/execution.mjs';
 
 const READ = new Set(['read','glob','grep','list']);
 const EDIT = new Set(['write','edit']); // apply_patch is denied: it can encode additional paths.
@@ -28,7 +31,7 @@ async function active(root) {
   const plan = results[0];
   const state = await checkPlanState(root, plan.planPath, await getHeadRevision(root), plan.contract, parseAcceptanceCriteria(plan.text));
   if (!state) throw new Error('Pinned start state required');
-  return plan;
+  return { ...plan, state };
 }
 export function roleFor(config, agent) { return agent === 'broke-orchestrator' ? 'orchestrator' : agent === 'broke-docs' ? 'docs' : Object.keys(config.roles).find(r => config.roles[r].agent === agent); }
 const documentationPath = file => !secretPath(file) && (/^(?:README|ARCHITECTURE)\.md$/i.test(file) || /^docs\/(?!exec-plans\/).+\.md$/i.test(file));
@@ -60,7 +63,7 @@ export async function authorize({ root, config, role, tool, args }) {
     return;
   }
   if (EDIT.has(tool)) {
-    const value = args.filePath;
+    const value = args.filePath ?? args.path;
     if (typeof value !== 'string') throw new Error('Explicit filePath required');
     const file = relativePath(path.isAbsolute(value) ? path.relative(root, value).split(path.sep).join('/') : value.replace(/\\/g, '/'));
     await safePath(root, file);
@@ -88,12 +91,15 @@ export async function authorize({ root, config, role, tool, args }) {
     if (!plan.contract.allowedPaths.some(p => matchesGlob(file, p))) throw new Error(`Edit outside allowedPaths denied: ${file}`);
     return;
   }
-  if (role === 'orchestrator' && tool === 'task') {
-    const selected = Object.keys(config.roles).find(r => config.roles[r].agent === args.subagent_type);
-    if (!['implement','fix','audit'].includes(selected) || args.background) throw new Error('Only foreground harness role delegation is permitted');
+  if (role === 'orchestrator' && (tool === 'subagent' || tool === 'task')) {
+    const v2 = tool === 'subagent';
+    const agent = v2 ? args.agent : args.subagent_type;
+    const selected = Object.keys(config.roles).find(r => config.roles[r].agent === agent);
+    if (!['implement','fix','audit'].includes(selected) || (!v2 && args.background)) throw new Error('Only configured harness roles may be delegated');
+    if (args.model) throw new Error('Harness role model overrides are denied');
     const plan = await active(root);
     if (selected === 'audit') {
-      if (args.task_id) throw new Error('Independent audit requires a fresh task without task_id');
+      if (args.sessionID || args.task_id) throw new Error('Independent audit requires a fresh task or fresh subagent');
       const report = await load(root, '.tmp/harness-report.json');
       const fingerprint = await computeChangeFingerprint(root, await getChangedFiles(root));
       validatePassingHarness(report);
@@ -115,21 +121,29 @@ export async function authorize({ root, config, role, tool, args }) {
       const lockPath = await safePath(root, '.tmp/broke-fix.lock');
       const lock = await open(lockPath, 'wx').catch(() => { throw new Error('Concurrent fix delegation or stale lock; stop for owner inspection'); });
       try {
-      const stateFile = '.tmp/broke-fix-attempts.json';
-      let state;
-      try { state = await load(root, stateFile); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-      const head = await getHeadRevision(root);
-      if (!state || state.planPath !== plan.planPath || state.head !== head) state = { planPath: plan.planPath, head, attempts: 0 };
-      const limit = config.policy.maxCombinedFixAttempts;
-      if (state.attempts >= limit) throw new Error(`All ${limit} combined fix attempts exhausted; owner direction required`);
-      state.attempts++;
-      await mkdir(await safePath(root, '.tmp'), { recursive: true });
-      await writeFile(await safePath(root, stateFile), json(state));
+        const stateFile = '.tmp/broke-fix-attempts.json';
+        let state;
+        try { state = await load(root, stateFile); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+        const head = await getHeadRevision(root);
+        if (!state || state.planPath !== plan.planPath || state.head !== head) state = { planPath: plan.planPath, head, attempts: 0 };
+        const limit = config.policy.maxCombinedFixAttempts;
+        if (state.attempts >= limit) throw new Error(`All ${limit} combined fix attempts exhausted; owner direction required`);
+        const notes = {};
+        for (const field of ['hypothesis','approach','uncertainty']) {
+          notes[field] = String(args.prompt ?? args.message ?? '').match(new RegExp('^' + field + ': (.+)$','im'))?.[1];
+        }
+        let event;
+        try { event = fixEvent(report, notes, Boolean(args.sessionID || args.task_id)); }
+        catch { event = { kind: 'fix', generatedAt: report.generatedAt, fingerprint, resumed: Boolean(args.sessionID || args.task_id), notesUnavailable: true }; }
+        state.attempts++;
+        await mkdir(await safePath(root, '.tmp'), { recursive: true });
+        await writeFile(await safePath(root, stateFile), json(state));
+        await record(root, plan.state, event);
       } finally { await lock.close(); await unlink(lockPath); }
     }
     return;
   }
-  if (role === 'orchestrator' && tool === 'bash') {
+  if (role === 'orchestrator' && (tool === 'bash' || tool === 'shell')) {
     const command = args.command;
     // Strict grammar deliberately excludes shell operators, substitutions and arbitrary verify strings.
     if (typeof command !== 'string' || /[\r\n;&|`$<>]/.test(command)) throw new Error('Arbitrary shell denied');
@@ -137,7 +151,8 @@ export async function authorize({ root, config, role, tool, args }) {
     if (command === 'node tools/exec-plans/commit.mjs --inspect') return;
     const commit = command.match(/^node tools\/exec-plans\/commit\.mjs --message "([^"]+)"$/);
     if (commit && isPlanCommitSubject(commit[1])) return;
-    if (new RegExp(`^node tools/exec-plans/start-plan\\.mjs ${planPattern}$`).test(command) || new RegExp(`^node tools/harness/run\\.mjs --plan ${planPattern}$`).test(command)) return;
+    if (new RegExp(`^node tools/exec-plans/start-plan\\.mjs ${planPattern}$`).test(command) || new RegExp(`^node tools/harness/run\\.mjs --plan ${planPattern}(?: --reproduce)?$`).test(command)) return;
+    if (command === 'node tools/harness/metrics.mjs' || new RegExp(`^node tools/harness/metrics\\.mjs --plan ${planPattern}(?: --history| --waiting| --returned| --tokens [0-9]{1,12})?$`).test(command)) return;
     const completion = command.match(new RegExp(`^node tools/exec-plans/complete-plan\\.mjs ${planPattern} --harness \\.tmp/harness-report\\.json --audit \\.tmp/audit-result\\.json --approve (sha256:[a-f0-9]{64})(?: --commit-message "[\\p{L}\\p{N}][\\p{L}\\p{N} .,():/_-]{0,119}")?$`, 'u'));
     if (completion) {
       let review;
@@ -159,15 +174,14 @@ export async function authorize({ root, config, role, tool, args }) {
   throw new Error(`Role ${role} denies ${tool}`);
 }
 
-export async function persistAuditReceipt(root, config, input, output, pending) {
-  if (input.tool !== 'task' || input.args.subagent_type !== config.roles.audit.agent) return;
-  const taskID = output.metadata?.sessionId;
-  if (!taskID || taskID === input.sessionID) throw new Error('Independent child session receipt unavailable');
-  const text = output.output.match(/<task_result>([\s\S]*?)<\/task_result>/)?.[1] ?? output.output.match(/<task_result>([\s\S]*)$/)?.[1];
-  if (!text) throw new Error('Unsupported task output format; audit not accepted');
-  const audit = JSON.parse(text.trim());
+export async function persistAuditPayload(root, config, { taskID, parentSessionID, text, pending }) {
+  if (!taskID || taskID === parentSessionID) throw new Error('Independent child session receipt unavailable');
+  if (!pending) throw new Error('Independent audit was not bound to a harness run');
+  if (pending.childID && pending.childID !== taskID) throw new Error('Audit child session does not match the delegated task');
+  if (pending.parentSessionID && pending.parentSessionID !== parentSessionID) throw new Error('Audit parent session does not match the delegation');
+  const audit = parseAuditPayload(text);
   const report = await load(root, '.tmp/harness-report.json');
-  if (!pending || pending.fingerprint !== report.changeFingerprint || pending.generatedAt !== report.generatedAt) throw new Error('Harness changed during independent audit');
+  if (pending.fingerprint !== report.changeFingerprint || pending.generatedAt !== report.generatedAt) throw new Error('Harness changed during independent audit');
   if (!['clean','fixable','blocked'].includes(audit.outcome) || ['mustFix','shouldFix','acceptableRisk','acceptanceEvidence','feedbackAssessment'].some(k => !Array.isArray(audit[k])) || typeof audit.summary !== 'string' || !audit.summary.trim()) throw new Error('Malformed structured audit');
   for (const point of audit.feedbackAssessment) {
     if (!point || typeof point.point !== 'string' || !point.point.trim() || !['confirmed','unsupported','unverified','out-of-scope'].includes(point.assessment) || typeof point.evidence !== 'string' || !point.evidence.trim()) throw new Error('Malformed feedback assessment');
@@ -175,11 +189,23 @@ export async function persistAuditReceipt(root, config, input, output, pending) 
   for (const [field, severity] of [['mustFix','must-fix'],['shouldFix','should-fix']]) for (const finding of audit[field]) {
     if (!finding || finding.severity !== severity || ['id','title','explanation','fixInstructions'].some(k => typeof finding[k] !== 'string' || !finding[k].trim()) || !Array.isArray(finding.files) || !finding.files.length || finding.files.some(file => typeof file !== 'string' || !report.harnessContract.allowedPaths.some(p => matchesGlob(file,p)))) throw new Error('Malformed or out-of-scope actionable finding');
   }
-  await writeFile(await safePath(root, '.tmp/broke-review-state.json'), json({ taskID, fingerprint: report.changeFingerprint, harnessGeneratedAt: report.generatedAt, audit }));
-  if (audit.outcome !== 'clean') return; // Findings go back to the orchestrator; no completion receipt.
+  await writeFile(await safePath(root, '.tmp/broke-review-state.json'), json({ taskID, parentSessionID, fingerprint: report.changeFingerprint, harnessGeneratedAt: report.generatedAt, audit }));
+  if (audit.outcome !== 'clean' && report.executionId) await recordAudit(root, (await active(root)).state, report, audit);
+  if (audit.outcome !== 'clean') return { audit }; // Findings go back to the orchestrator; no completion receipt.
   Object.assign(audit, { generatedAt: new Date().toISOString(), planPath: report.planPath, harnessGeneratedAt: report.generatedAt, harnessChangeFingerprint: report.changeFingerprint });
   const plan = await active(root);
   validateCompletionArtifacts({ harnessReport: report, auditResult: audit, currentHeadRevision: await getHeadRevision(root), currentChangeFingerprint: await computeChangeFingerprint(root, await getChangedFiles(root)), planPath: plan.planPath, planText: plan.text });
+  await recordAudit(root, plan.state, report, audit);
   await writeFile(await safePath(root, '.tmp/broke-audit-receipt.json'), json({ taskID, auditJSON: JSON.stringify(audit) }));
-  output.output += '\nPersist this exact validated audit object to .tmp/audit-result.json using write:\n' + json(audit);
+  return { audit };
+}
+
+export async function persistAuditReceipt(root, config, input, output, pending) {
+  if (input.tool !== 'task' || input.args.subagent_type !== config.roles.audit.agent) return;
+  const taskID = output.metadata?.sessionId;
+  const result = await persistAuditPayload(root, config, { taskID, parentSessionID: input.sessionID, text: output.output, pending });
+  if (result?.audit?.harnessChangeFingerprint) {
+    output.output += '\nPersist this exact validated audit object to .tmp/audit-result.json using write:\n' + json(result.audit);
+  }
+  return result;
 }

@@ -5,7 +5,13 @@ import { renderAgents } from '../adapters/opencode/render.mjs';
 import { preview, version } from '../lib/manifest.mjs';
 import { argumentsFor, cli } from '../lib/cli.mjs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const opencode = (args, options) => spawnSync(
+  process.platform === 'win32' ? (process.env.ComSpec ?? 'cmd.exe') : 'opencode',
+  process.platform === 'win32' ? ['/d', '/s', '/c', 'opencode.cmd', ...args] : args,
+  options,
+);
 
 export async function doctor(root, { tests = false } = {}) {
   const errors = [], warnings = [];
@@ -27,8 +33,34 @@ export async function doctor(root, { tests = false } = {}) {
     if (json(overlay) !== json(renderAgents(config))) errors.push('Role overlay does not match resolved policy/models');
     const audit = overlay.agent?.[config.roles.audit.agent];
     if (audit?.mode !== 'subagent' || audit.permission?.['*'] !== 'deny' || audit.permission?.bash || audit.permission?.task || audit.permission?.edit) errors.push('Unsafe audit permissions');
-    const runtime = spawnSync('opencode', ['--version'], { cwd: root, encoding: 'utf8', timeout: 15000, shell: false });
-    warnings.push(runtime.status === 0 ? `OpenCode ${runtime.stdout.trim()} found; live model availability and managed/global overrides are not certified.` : 'OpenCode executable not found or unavailable; live runtime/provider use is unverified.');
+    try {
+      // Load the verified ESM source with its relative imports anchored to the plugin.
+      // A parent package.json may otherwise force Node to parse this .js file as CommonJS.
+      if (errors.length) throw new Error('Resolve integrity errors first');
+      const name = '.opencode/plugins/broke-harness.js';
+      const base = pathToFileURL(path.join(root, name));
+      const source = (await readOptional(root, name)).replace(/from '(\.\.\/[^']+)'/g,
+        (_, specifier) => 'from ' + JSON.stringify(new URL(specifier, base).href));
+      const plugin = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+      if (plugin.default?.id !== 'broke-harness' || typeof plugin.default?.setup !== 'function') errors.push('OpenCode plugin must export a V2 definition with an id and setup function');
+    } catch (error) {
+      errors.push(`OpenCode plugin did not import: ${error.message}`);
+    }
+    const runtime = opencode(['--version'], { cwd: root, encoding: 'utf8', timeout: 15000 });
+    if (runtime.status !== 0) warnings.push('OpenCode executable not found or unavailable; live runtime/provider use is unverified.');
+    else {
+      const agents = opencode(['debug', 'agents'], { cwd: root, encoding: 'utf8', timeout: 30000 });
+      if (agents.status !== 0) warnings.push(`OpenCode ${runtime.stdout.trim()} found, but live agent registration could not be read.`);
+      else {
+        try {
+          const ids = new Set(JSON.parse(agents.stdout).map(agent => agent.id));
+          const expected = [...Object.values(config.roles).map(role => role.agent), 'broke-orchestrator', 'broke-docs'];
+          const missing = expected.filter(name => !ids.has(name));
+          if (missing.length) errors.push(`OpenCode did not register harness roles: ${missing.join(', ')}; plugin load failed or reload is required`);
+          else warnings.push(`OpenCode ${runtime.stdout.trim()} found; all six harness roles registered. Provider/model availability and managed overrides are not certified.`);
+        } catch (error) { warnings.push(`OpenCode agent list was not parseable: ${error.message}`); }
+      }
+    }
   } else warnings.push('Portable commands use the host agent permissions. Slash-command discovery depends on the host; command files can also be read explicitly.');
   const repeated = await preview(root);
   if (repeated.conflicts.length || repeated.operations.some(op => op.action !== 'skip')) errors.push('Installation differs from the canonical idempotent preview; review conflicts and local changes');
@@ -54,8 +86,12 @@ export async function doctor(root, { tests = false } = {}) {
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   await cli(async () => {
-    const args = argumentsFor(process.argv.slice(2), ['--target','--tests']);
+    const args = argumentsFor(process.argv.slice(2), ['--target','--tests','--summary']);
     const result = await doctor(await workspace(args['--target'] ?? process.cwd()), { tests: args['--tests'] });
+    if (args['--summary'] && result.tests?.status === 0) {
+      const counts = Object.fromEntries([...result.tests.stdout.matchAll(/^# (tests|pass|fail|skipped|cancelled) (\d+)/gm)].map(([, name, count]) => [name, Number(count)]));
+      result.tests = { status: 0, ...counts };
+    }
     console.log(json(result));
     if (result.status !== 'PASS') process.exitCode = 1;
   });

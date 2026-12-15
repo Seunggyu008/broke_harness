@@ -6,4 +6,8 @@ Create one draft plan in docs/exec-plans/active/YYYY-MM-DD-title.md. Derive scop
 
 Map every AC ID in Harness Contract coverage to a behavioral test by its one-based position in verify. Inspect existing assertions and include test changes in scope when needed. A behavioral test must exercise the requested outcome and fail for a plausible regression. Keep syntax, lint and build commands as supplementary checks. If automation is infeasible or inapplicable, give the specific reason and a concrete alternative check for that criterion. Highlight each exception to the user for approval.
 
+Choose risk by impact and dependencies. Use light for localized, low-consequence edits, standard for ordinary features, and critical for data integrity, currency calculations, authentication, concurrency or destructive migrations. Plan focused checks for light work. Plan explicit boundary coverage for standard work. For critical work require a specific integration or boundary check with runtime evidence where material. Document any manual checks and explain the classification for approval. Never reduce the mandatory gates.
+
+For Type `fix`, include a regression entry per defect, with test-only paths, precise failing and passing output markers and a command that exits 1 for the defect. Review exceptions explicitly. Read the examples in docs/exec-plans/README.md only when needed.
+
 Do not implement application code or grant approval. Present the draft and leave status draft for the user to approve. A manually authored plan uses the same template and lifecycle. Once approved, the user can invoke /start-plan --plan <path> with the agent of their choice. Do not run Git mutations or create CI configuration.

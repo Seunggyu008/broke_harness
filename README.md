@@ -1,6 +1,16 @@
-# broke-harness 0.4
+# broke-harness 0.8
 
 A project-aware skill that creates and upgrades a development harness. Initialization uses AGENT.md (or AGENTS.md) and ARCHITECTURE.md to tailor the harness and optionally scaffold a new project.
+
+## What changed in 0.8
+
+- Preview installation or upgrade with `--dry-run --summary`. Inspect individual edits with `--dry-run --diff "<path>"`. Omitting either view returns the full preview. Each view uses the same content-bound approval. Stop on owner conflicts. Run `doctor.mjs --tests --summary` for concise successful test counts and full failures.
+- Plans now classify risk as light, standard or critical. Every tier retains approval, ordered verification, independent audit, external review and the completion gate. Critical changes require a specific check and its observed outcome.
+- For a reproducible fix, write only the regression test, then run `node tools/harness/run.mjs --plan <path> --reproduce` before application edits. The harness verifies the same test and its passing output after the fix. Review a specific alternative check when reproduction is impractical.
+- Use `broke_harness metrics` or `node tools/harness/metrics.mjs` in an installed project. Add `--plan <active-path> --history` to see failures and previous fixes in the current execution. Metrics are local and optional. Approval and verification rely on separate evidence.
+- The OpenCode adapter supports V2 background audit receipts and the legacy server interface. The same six roles handle all risk levels.
+
+Finish any in-progress plan on its current runtime before upgrading. Review older fix drafts for regression coverage before approval. See the [execution guide](skill/broke-harness/assets/docs/exec-plans/README.md) for examples.
 
 ## Use the skill
 
@@ -56,7 +66,7 @@ Portable mode installs command skills under .agents/skills/ and canonical instru
 
 Use `/commit [--plan <path>]` to commit staged changes locally outside an in-progress plan. The subject uses the plan's type and a concise summary, such as `fix/Preserve task order`.
 
-## Upgrading to 0.4
+## Migrating from versions before 0.4
 
 Finish in-progress plans before upgrading. The updater preserves plan files. Older active plans need a reviewed `coverage` map before execution. For `"verify": ["node --check sum.mjs", "node --test sum.test.mjs"]`, the entry `"coverage": {"AC-1": {"test": 2}}` links the first criterion to the behavioral test. Include a `reason` and concrete alternative `check` for any criterion that cannot be automated. See the [plan guide](skill/broke-harness/assets/docs/exec-plans/README.md).
 

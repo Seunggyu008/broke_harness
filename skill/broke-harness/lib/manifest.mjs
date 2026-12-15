@@ -7,7 +7,7 @@ import { defaults, resolveConfiguration } from './configuration.mjs';
 import { hash, json, readOptional, safePath, parseJSONC } from './safe-files.mjs';
 
 const manifestPath = '.broke-harness/manifest.json';
-export const version = '0.4.0';
+export const version = '0.8.0';
 
 function diff(file, before, after) {
   if (before === after) return '';

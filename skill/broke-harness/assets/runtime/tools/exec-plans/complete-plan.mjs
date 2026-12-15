@@ -23,6 +23,9 @@ import {
 } from "../harness/run.mjs";
 import { checkPlanState } from "./plan-state.mjs";
 
+import { record, recordAudit } from '../harness/execution.mjs';
+import { validateReview, checkProof } from '../harness/proof.mjs';
+
 const MAX_ARTIFACT_AGE_MS = 24 * 60 * 60 * 1000;
 const ACCEPTANCE_EVIDENCE_TYPES = new Set(["automated", "manual", "audit"]);
 const ACTIVE_PLAN_PREFIX = "docs/exec-plans/active/";
@@ -61,7 +64,7 @@ export async function main(argv = process.argv.slice(2)) {
 
   const changedFiles = await getChangedFiles(repoRoot);
   const currentHeadRevision = await getHeadRevision(repoRoot);
-  await checkPlanState(
+  const state = await checkPlanState(
     repoRoot,
     plan.relativePath,
     currentHeadRevision,
@@ -82,6 +85,7 @@ export async function main(argv = process.argv.slice(2)) {
     planText,
   });
 
+  await checkProof(repoRoot, state, harnessReport);
   if (options.approve !== currentChangeFingerprint) {
     throw new Error('Explicit owner completion approval required: pass --approve <current change fingerprint> only after approval in a separate user turn.');
   }
@@ -111,6 +115,8 @@ export async function main(argv = process.argv.slice(2)) {
       `Plan could not be completed and archived to ${archivePlan.relativePath}: ${error.message}`,
     );
   }
+  await recordAudit(repoRoot, state, harnessReport, auditResult);
+  await record(repoRoot, state, { kind: 'completed', fingerprint: currentChangeFingerprint });
   let gitResult = "No Git mutations were performed.";
   if (options.commitMessage) {
     const commitFiles = [...new Set([
@@ -321,6 +327,7 @@ export function validateCompletionArtifacts({
   }
 
   validateAcceptanceEvidence(harnessReport, auditResult);
+  validateReview(harnessReport, auditResult);
 
   const auditGeneratedAt = parseTimestamp(auditResult.generatedAt, "Audit result");
   const auditHarnessGeneratedAt = parseTimestamp(

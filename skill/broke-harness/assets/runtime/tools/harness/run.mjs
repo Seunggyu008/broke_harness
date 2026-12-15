@@ -15,6 +15,9 @@ import {
 } from "./change-state.mjs";
 import { checkPlanState } from "../exec-plans/plan-state.mjs";
 
+import { record, verificationEvent } from './execution.mjs';
+import { validateExecution, reproduce, regressionProof } from './proof.mjs';
+
 const PASS = "PASS";
 const FAIL = "FAIL";
 const ACTIVE_PLAN_PREFIX = "docs/exec-plans/active/";
@@ -57,8 +60,13 @@ async function main() {
     validateContract(contract, planPath);
     const historical = options.ci && planStatus === "done" && contract.coverage === undefined;
     if (!historical) validateCoverage(contract, acceptanceCriteria);
-    if (!options.base) {
-      await checkPlanState(repoRoot, planPath, headRevision, contract, acceptanceCriteria);
+    const state = options.base ? null : await checkPlanState(repoRoot, planPath, headRevision, contract, acceptanceCriteria);
+    if (options.reproduce) {
+      if (planStatus !== 'in-progress' || !state) throw new Error('Reproduction requires a started local plan');
+      const proof = await reproduce(repoRoot, state, diagnosticDir, runVerification);
+      await record(repoRoot, state, { kind: 'reproduce', cases: Object.keys(proof.cases) });
+      console.log('Original failure reproduced for ' + Object.keys(proof.cases).join(', '));
+      return;
     }
 
     const lifecyclePaths = [planPath];
@@ -118,6 +126,11 @@ async function main() {
     if (await computeChangeFingerprint(repoRoot, await getChangedFiles(repoRoot, options.base)) !== changeFingerprint || await getHeadRevision(repoRoot) !== headRevision) {
       issues.push("Verification changed the worktree or HEAD; rerun after reconciling generated changes.");
     }
+    let proof;
+    if (!options.base && contract.regression && !issues.length) {
+      try { proof = await regressionProof(repoRoot, state, contract, verificationResults); }
+      catch (error) { issues.push(error.message); }
+    }
     const status =
       issues.length === 0 && failedVerification.length === 0 ? PASS : FAIL;
 
@@ -134,6 +147,9 @@ async function main() {
       changeFingerprint,
       scopeFiles,
       scope,
+      executionId: state?.executionId,
+      riskLevel: contract.risk?.level ?? 'standard',
+      regressionProof: proof,
       harnessContract: contract,
       acceptanceCriteria,
       docsChanged,
@@ -154,6 +170,7 @@ async function main() {
     await writeFile(await assertSafeRepoPath(repoRoot, '.tmp/harness-diff.json'), JSON.stringify({ changeFingerprint, patch: patch.stdout, untracked }, null, 2) + '\n');
 
     await writeReport(report);
+    await record(repoRoot, state, verificationEvent(report));
     printSummary(report);
 
     if (status === FAIL) {
@@ -175,6 +192,7 @@ function parseArgs(argv) {
 
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
+    if (arg === '--reproduce') { options.reproduce = true; continue; }
     if (arg === "--ci") {
       options.ci = true;
       continue;
@@ -199,6 +217,7 @@ function parseArgs(argv) {
     throw new Error(`Unknown argument: ${arg}`);
   }
 
+  if (options.reproduce && (options.base || !options.plan)) throw new Error('--reproduce requires --plan and local execution');
   if (options.ci && !options.base && !options.help) {
     throw new Error("--ci requires --base <git-ref>; CI validation cannot complete a local plan.");
   }
@@ -218,6 +237,7 @@ function printUsage() {
 
 Options:
   --plan <path>  Explicit path to the execution plan.
+  --reproduce    Capture the approved pre-fix failure before implementation.
   --base <ref>   Compare against a base Git ref instead of local worktree changes.
   --ci           Validate an active executable or archived done plan against --base.
   --help         Show this message.`);
@@ -302,13 +322,19 @@ export function parseHarnessContract(planText) {
     throw new Error("Plan is missing a `Harness Contract` JSON block.");
   }
 
+  let contract;
   try {
-    return JSON.parse(match[1]);
+    contract = JSON.parse(match[1]);
   } catch (error) {
     throw new Error(
       `Harness Contract must be valid JSON: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
+  if (/^- Type:[ \t]*`?fix`?[ \t]*\r?$/mi.test(planText) &&
+      !/^- Status:[ \t]*`done`[ \t]*\r?$/m.test(planText) && !contract?.regression) {
+    throw new Error('Fix plans require regression proof or a reviewed exception');
+  }
+  return contract;
 }
 
 export function validateContract(contract, planPath) {
@@ -358,7 +384,8 @@ function staticOnly(command) {
   return checks.every(check => STATIC_CHECKS.some(pattern => pattern.test(check)));
 }
 
-export function validateCoverage({ coverage, verify }, criteria) {
+export function validateCoverage(contract, criteria) {
+  const { coverage, verify } = contract;
   if (!coverage || typeof coverage !== "object" || Array.isArray(coverage) ||
       Object.keys(coverage).length !== criteria.length || criteria.some(({ id }) => !Object.hasOwn(coverage, id))) {
     throw new Error("Harness Contract coverage must map every AC ID exactly once. Amend the plan and obtain approval before starting.");
@@ -378,6 +405,7 @@ export function validateCoverage({ coverage, verify }, criteria) {
       throw new Error(`${id} requires a behavioral test or a reason automation is unavailable and an alternative check.`);
     }
   }
+  validateExecution(contract, staticOnly, matchesAny);
 }
 
 export function documentationRules() {
@@ -605,6 +633,8 @@ function formatMarkdown(report) {
     "",
     `- Status: ${report.status}`,
     `- Plan: \`${report.planPath}\``,
+    `- Risk: ${report.riskLevel}`,
+    `- Regression proof: ${Object.keys(report.regressionProof?.cases ?? {}).join(', ') || 'none captured'}`,
     `- Plan Status: \`${report.planStatus}\``,
     `- Base Ref: ${report.baseRef ? `\`${report.baseRef}\`` : "`local-worktree`"}`,
     `- Changed Files: ${report.changedFiles.length}`,

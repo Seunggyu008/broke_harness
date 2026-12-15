@@ -1,4 +1,4 @@
-# Architecture for broke-harness 0.4
+# Architecture for broke-harness 0.8
 
 ## Purpose
 
@@ -51,6 +51,14 @@ Original hardening remains: close-based Git output collection, NUL-delimited fil
 ### Behavioral verification
 
 The pinned contract maps each criterion to a one-based index into the ordered verification list or an approved reason and alternative check. Start, verification and completion share the same coverage validator. The gate checks evidence types and test references against successful command results. Obvious static commands cannot serve as behavioral tests. Auditors still inspect real assertions and independently check boundary conditions. The development-only audit evaluation measures detection, missed defects and false positives against separate checks outside a disposable project.
+
+### Execution records and proof
+
+The start record gets a new execution ID only on start or legacy adoption. A resume retains the pinned identity. The journal key combines that ID with the active path, original HEAD and start timestamp. Local JSONL events under `.tmp/harness/executions` carry command indices and log paths, measured durations, audit counts, and short fixer notes. The metrics command filters by original plan path or returns recent history from the active execution. OpenCode records audits and fix attempts from policy hooks. Portable agents record those events through the metrics helper. Missing telemetry cannot supply approval or replace an audit. No model billing data is inferred.
+
+The contract binds risk and regression entries to the baseline. At reproduction only the active plan and explicitly listed test files may have changed. Approved behavioral commands must fail with exit 1 and the expected failure text. A separate proof file records fingerprints of the test files and original logs. Local verification checks them and captures passing log hashes. The completion helper recomputes the evidence before any archival. The auditor assesses assertion meaning, exceptions, and required risk observations. Output markers cannot prove correctness by themselves. Archived comparisons do not require a local pre-fix capture.
+
+Preview formatting happens after hashing the complete operation set. The summary and per-file views share the same conflict list and approval binding. Application recomputes the plan. The installed doctor checks V2 module loading without changing the target project's package type.
 
 ## Documentation maintenance
 

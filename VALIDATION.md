@@ -1,3 +1,13 @@
+# 0.8 validation on 2026-12-15
+
+Windows, Node.js 24.14.0. The combined run of repository, V2 adapter, packaged lifecycle and historical reference tests passed all 164 tests with zero failures, cancellations or skips. Tests used disposable Git repositories. The repository's reference implementation was unchanged.
+
+The lifecycle tests check original assertion failure and green verification, setup failure rejection, stale test and log hashes, scoped reproduction, missing audit evidence, risk checks, review wait tracking, token counts, repeated failures, and resume. OpenCode hooks and receipts use synthetic events. No live delegation or model run was performed.
+
+A disposable empty workspace produced 420,260 bytes of full preview JSON and 2,429 bytes in summary mode with the same approval hash. This is an output-size observation. Provider token savings have not been measured.
+
+The separate candidate evaluator passed 15 unit tests. The offline self-test validated synthetic successes for E1–E10 during development and E11–E18 after tightening the evidence checks. An initial E11 failure revealed that the grader parsed journal files incorrectly. It now imports the frozen history reader and checks the proof against the fixture. The final frozen bundle and case hashes matched their manifests, and a dry run scheduled 108 calls without invoking a model. The evaluation uses a single worker per task and cannot establish live multi-agent performance or OS-level isolation.
+
 # 0.4 validation on 2026-12-14
 
 Windows, Node.js 24.14.0. All 97 current tests and 54 historical reference tests passed with zero skips or failures. The installation doctor ran the installed core regressions. Git changes for test fixtures were confined to disposable repositories.

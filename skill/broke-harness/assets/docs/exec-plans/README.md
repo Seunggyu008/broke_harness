@@ -21,6 +21,29 @@ Where automation is unavailable or inapplicable, use a specific `reason` and alt
 
 The harness rejects common static commands as behavioral evidence. An independent auditor inspects the actual assertions and their results, including custom scripts whose names cannot establish coverage.
 
+### Execution evidence
+
+Use `"risk":{"level":"light","reason":"Local copy edit"}` for small, low-consequence changes. Standard work requires the auditor to document boundary analysis in `riskEvidence`. For critical work, specify an additional check, for example `"risk":{"level":"critical","reason":"Concurrent refresh","check":"Release the earlier request last and verify the current result survives","test":2}`. The optional test number must reference a behavioral verification command. Document any manual observation in riskEvidence. Include a numeric riskTest matching risk.test for automated critical checks. Older plans without risk retain standard verification and the prior audit format.
+
+A reproducible Type `fix` plan adds entries such as the following to the contract.
+
+```json
+"regression": {
+  "AC-1": {
+    "test": 1,
+    "testPaths": ["test/refresh.mjs"],
+    "expectedFailure": "older response replaced the newer result",
+    "expectedPass": "newest response retained"
+  }
+}
+```
+
+Use the same one-based command as coverage. List literal test files in scope. Run `node tools/harness/run.mjs --plan <path> --reproduce` after writing tests and before changing application code. The command must exit 1 with the expected failure. The regular run requires exit 0 with the passing marker. The auditor checks assertion meaning and records `regressionEvidence` per AC. For an infeasible reproduction replace the entry with a reviewed `{"reason":"Physical display required","check":"Compare the recorded display before and after reconnecting"}`. Keep alternative evidence available. A changed test invalidates proof.
+
+### Local metrics
+
+`node tools/harness/metrics.mjs` summarizes ignored .tmp/harness/executions journals. Add `--plan <original-active-path>` to filter or append `--history` for an active handoff. First pass counts the first normal verification of each measured execution. Elapsed time spans recorded events including waits. Verification time sums only normal command durations. Reported review waits are subtracted separately. Unrecorded idle time is unknown. Token usage stays null unless the host provides a cumulative count for the current execution via `--plan <path> --tokens <total>`. The metered field counts those executions. A repeated failure counts the same command index failing after a fix, which may have a different cause. Feedback totals count assessments across rounds. Archived executions count as completed even if a later Git commit fails. Deleting local history loses measurements. Commands, log contents and conversations are excluded. Never put secrets in operator notes.
+
 ## Deterministic helpers
 
 Installation can precede Git. Before starting a real plan, the user initializes Git and commits the scaffold/harness as a clean baseline. Approved completion with --commit-message stages and commits plan changes. Outside an in-progress plan, `/commit [--plan <path>]` commits already staged changes with a subject such as `refactor/Simplify task storage`. Starting approved work permits only the selected plan as an uncommitted file; resume permits scoped pending changes and rejects baseline/contract drift. Keep implementation uncommitted until archival so the complete diff remains visible. An earlier commit during execution needs explicit baseline reconciliation.

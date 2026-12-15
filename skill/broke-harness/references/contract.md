@@ -2,6 +2,8 @@
 
 The deterministic runtime and original regression suites derive from the supplied reference-implementation/tools. No upstream license was supplied; this bundle asserts no new third-party rights. The normal-file fingerprint domain remains meport-change-state-v1.
 
+Version 0.8 incorporates the 0.5 OpenCode V2 adapter. It adds compact views of a single content-bound preview, local execution journals and verified pre-fix evidence. Risk and regression entries are pinned in the existing contract. Metrics are diagnostic and cannot satisfy a verification or approval requirement. Automated proof checks local command output and file hashes. The auditor still decides whether an assertion tests the reported defect.
+
 Version 0.4 pins a coverage entry per acceptance criterion in the existing Harness Contract. Start, verification and completion validate test indexes or explicit alternative checks. The clean audit must match the approved evidence method. Historical comparison of archived plans without coverage remains available. Source assets are rendered with LF endings, and recognized editor metadata no longer suppresses the bootstrap choice.
 
 0.2 changes the product contract to match the user-directed workflow:
