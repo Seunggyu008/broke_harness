@@ -5,6 +5,7 @@ import { assertSafeRepoPath, computeChangeFingerprint, getChangedFiles, getHeadR
 import { parseAcceptanceCriteria, parseHarnessContract, parsePlanStatus } from './run.mjs';
 import { checkPlanState } from '../exec-plans/plan-state.mjs';
 import { metrics, record, recordAudit, fixEvent, history } from './execution.mjs';
+import { reserveFix } from './fix-budget.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = async file => readFile(await assertSafeRepoPath(root, file), 'utf8');
@@ -38,12 +39,9 @@ async function main([flag, plan, action, ...extra]) {
   } else {
     const notes = JSON.parse(await read('.tmp/fix-attempt.json'));
     if (notes.harnessGeneratedAt !== report.generatedAt || typeof notes.resumed !== 'boolean') throw new Error('Current fix notes and boolean resumed required');
-    if (events.some(e => e.kind === 'fix' && e.generatedAt === report.generatedAt)) throw new Error('Already recorded a fix for this verification. Rerun the harness.');
-    if (events.filter(e => e.kind === 'fix').length >= 5) throw new Error('All five fix attempts used');
-    const latest = events.findLast(e => e.kind === 'audit' && e.generatedAt === report.generatedAt);
-    if (report.issues.length || (report.status !== 'FAIL' && (latest?.outcome !== 'fixable' || latest.feedbackPoints !== latest.confirmedPoints)))
-      throw new Error('Fix requires failed verification or confirmed audit findings');
-    await record(root, state, fixEvent(report, notes, notes.resumed));
+    const policy = state.configurationHash ? JSON.parse(await read('broke-harness.config.json')).policy : undefined;
+    const result = await reserveFix(root, state, report, fixEvent(report, notes, notes.resumed), policy);
+    return { executionId: state.executionId, action, ...result };
   }
   return { executionId: state.executionId, action };
 }

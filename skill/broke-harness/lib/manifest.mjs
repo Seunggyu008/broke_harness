@@ -36,12 +36,14 @@ export async function preview(root, input, { update = false } = {}) {
   }
   const installedConfig = installed === null ? {} : JSON.parse(installed);
   let configText = installed;
-  if (update && installedConfig.policy?.maxCombinedFixAttempts === 3) {
-    const limit = defaults.policy.maxCombinedFixAttempts;
-    installedConfig.policy.maxCombinedFixAttempts = limit;
-    configText = installed.replace(/("maxCombinedFixAttempts"\s*:\s*)3(?=\s*[,}])/g, (_, key) => key + limit);
-    // Re-serialize if the old number or key used an alternate JSON spelling.
-    if (JSON.parse(configText).policy.maxCombinedFixAttempts !== limit) configText = json(installedConfig);
+  // The standard field distinguishes a deliberate five-attempt cap from the old fixed default.
+  if (update && installedConfig.policy?.standardFixAttempts === undefined &&
+      [3, 5].includes(installedConfig.policy?.maxCombinedFixAttempts)) {
+    const { standardFixAttempts, maxCombinedFixAttempts } = defaults.policy;
+    Object.assign(installedConfig.policy, { standardFixAttempts, maxCombinedFixAttempts });
+    configText = installed.replace(/(\s*)("maxCombinedFixAttempts"\s*:\s*)[35](?=\s*[,}])/,
+      (_, space, key) => space + '"standardFixAttempts": ' + standardFixAttempts + ',' + space + key + maxCombinedFixAttempts);
+    if (JSON.parse(configText).policy.standardFixAttempts !== standardFixAttempts) configText = json(installedConfig);
   }
   const config = resolveConfiguration(input ?? installedConfig);
   const profile = await inspect(root, config);

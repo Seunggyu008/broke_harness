@@ -126,7 +126,13 @@ test('a docs-only folder is new, exposes actual source contents, and installs ha
   const start = await f.read('.broke-harness/commands/start-plan.md');
   assert.match(start, /After every passing harness, delegate the audit contract/);
   assert.match(start, /Continue only with a clean audit/);
-  assert.match(start, /five total fix attempts/);
+  assert.match(start, /five standard fix attempts/);
+  const policy = JSON.parse(await f.read('broke-harness.config.json')).policy;
+  assert.equal(policy.standardFixAttempts,5);
+  assert.equal(policy.maxCombinedFixAttempts,8);
+  for (const maxCombinedFixAttempts of [4, 5.5, 9, '8', null])
+    assert.throws(() => resolveConfiguration({policy:{maxCombinedFixAttempts}}), /integer from 5 to 8/);
+  assert.throws(() => resolveConfiguration({policy:{standardFixAttempts:6}}), /Invariant/);
   assert.equal(JSON.parse(await f.read('broke-harness.config.json')).policy.requireIndependentAudit,true);
   assert.throws(() => resolveConfiguration({policy:{requireIndependentAudit:false}}), /Invariant policy cannot be disabled: requireIndependentAudit/);
   const health = await doctor(f.root);
@@ -235,7 +241,12 @@ test('update refreshes an older installation, preserves project assets and refus
   for (const [file, content] of Object.entries(ownerFiles)) await f.write(file, content);
   const configFile = 'broke-harness.config.json';
   const migratedConfig = (await f.read(configFile)) + '\n';
-  const oldConfig = migratedConfig.replace('"maxCombinedFixAttempts": 5', '"maxCombinedFixAttempts": 3');
+  const legacy = migratedConfig.replace(/^ +"standardFixAttempts": 5,\n/m, '');
+  const oldConfig = legacy.replace('"maxCombinedFixAttempts": 8', '"maxCombinedFixAttempts": 3');
+  await f.write(configFile, legacy.replace('"maxCombinedFixAttempts": 8', '"maxCombinedFixAttempts": 5'));
+  assert.equal(updatePreview().operations.find(o => o.path === configFile).action, 'replace');
+  await f.write(configFile, migratedConfig.replace('"maxCombinedFixAttempts": 8', '"maxCombinedFixAttempts": 5'));
+  assert.equal(updatePreview().operations.find(o => o.path === configFile).action, 'skip');
   await f.write(configFile, oldConfig);
   for (const file of [runtimeFile, obsoleteFile]) {
     await f.write(file, '// Prior release\n');

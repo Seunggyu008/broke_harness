@@ -10,7 +10,7 @@ export const defaults = {
     fix: { agent: 'broke-fix', provider: 'opencode-go', model: 'deepseek-v4.1-flash' },
   },
   documentationSync: { rules: [] },
-  policy: { maxCombinedFixAttempts: 5, requireIndependentAudit: true, auditReadOnly: true, requireCompletionApproval: true },
+  policy: { standardFixAttempts: 5, maxCombinedFixAttempts: 8, requireIndependentAudit: true, auditReadOnly: true, requireCompletionApproval: true },
 };
 function keys(value, allowed, label) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(k => !allowed.includes(k))) throw new Error(`Unknown or invalid ${label} keys`);
@@ -62,7 +62,13 @@ export function resolveConfiguration(input = {}) {
   }
   if (input.policy) {
     keys(input.policy, Object.keys(defaults.policy), 'policy');
-    for (const [key, value] of Object.entries(input.policy)) if (defaults.policy[key] !== value) throw new Error(`Invariant policy cannot be disabled: ${key}`);
+    for (const [key, value] of Object.entries(input.policy)) {
+      if (key === 'maxCombinedFixAttempts') {
+        if (!Number.isInteger(value) || value < defaults.policy.standardFixAttempts || value > defaults.policy.maxCombinedFixAttempts)
+          throw new Error('maxCombinedFixAttempts must be an integer from 5 to 8');
+        config.policy[key] = value;
+      } else if (defaults.policy[key] !== value) throw new Error(`Invariant policy cannot be disabled: ${key}`);
+    }
   }
   if (input.documentationSync) {
     keys(input.documentationSync, ['rules'], 'documentationSync');

@@ -1,7 +1,7 @@
 // Installed beside lib/ and imported by the local OpenCode plugin. No model SDK dependency.
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { readFile, readdir, writeFile, mkdir, open, unlink } from 'node:fs/promises';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { safePath, relativePath, secretPath, json } from '../../lib/safe-files.mjs';
 import { matchesGlob, parseHarnessContract, parseAcceptanceCriteria } from '../../../tools/harness/run.mjs';
 import { getHeadRevision, getChangedFiles, computeChangeFingerprint } from '../../../tools/harness/change-state.mjs';
@@ -10,7 +10,8 @@ import { isPlanCommitSubject } from '../../../tools/exec-plans/commit.mjs';
 import { validateCompletionArtifacts, validatePassingHarness } from '../../../tools/exec-plans/complete-plan.mjs';
 import { parseAuditPayload } from './v2.mjs';
 
-import { record, fixEvent, recordAudit } from '../../../tools/harness/execution.mjs';
+import { fixEvent, recordAudit } from '../../../tools/harness/execution.mjs';
+import { reserveFix } from '../../../tools/harness/fix-budget.mjs';
 
 const READ = new Set(['read','glob','grep','list']);
 const EDIT = new Set(['write','edit']); // apply_patch is denied: it can encode additional paths.
@@ -117,29 +118,15 @@ export async function authorize({ root, config, role, tool, args }) {
       const verificationFailure = report.status === 'FAIL' && report.issues.length === 0 && report.scope.hasDivergence === false && report.verification.some(v => v.status === 'FAIL');
       const auditedFinding = currentReview && review.audit.outcome === 'fixable' && [...review.audit.mustFix, ...review.audit.shouldFix].length > 0;
       if (!verificationFailure && !auditedFinding) throw new Error('Fix requires failed verification or independently confirmed actionable findings');
-      await mkdir(await safePath(root, '.tmp'), { recursive: true });
-      const lockPath = await safePath(root, '.tmp/broke-fix.lock');
-      const lock = await open(lockPath, 'wx').catch(() => { throw new Error('Concurrent fix delegation or stale lock; stop for owner inspection'); });
-      try {
-        const stateFile = '.tmp/broke-fix-attempts.json';
-        let state;
-        try { state = await load(root, stateFile); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-        const head = await getHeadRevision(root);
-        if (!state || state.planPath !== plan.planPath || state.head !== head) state = { planPath: plan.planPath, head, attempts: 0 };
-        const limit = config.policy.maxCombinedFixAttempts;
-        if (state.attempts >= limit) throw new Error(`All ${limit} combined fix attempts exhausted; owner direction required`);
-        const notes = {};
-        for (const field of ['hypothesis','approach','uncertainty']) {
-          notes[field] = String(args.prompt ?? args.message ?? '').match(new RegExp('^' + field + ': (.+)$','im'))?.[1];
-        }
-        let event;
-        try { event = fixEvent(report, notes, Boolean(args.sessionID || args.task_id)); }
-        catch { event = { kind: 'fix', generatedAt: report.generatedAt, fingerprint, resumed: Boolean(args.sessionID || args.task_id), notesUnavailable: true }; }
-        state.attempts++;
-        await mkdir(await safePath(root, '.tmp'), { recursive: true });
-        await writeFile(await safePath(root, stateFile), json(state));
-        await record(root, plan.state, event);
-      } finally { await lock.close(); await unlink(lockPath); }
+      const notes = {};
+      for (const field of ['hypothesis','approach','uncertainty','diagnosisEvidence']) {
+        notes[field] = String(args.prompt ?? args.message ?? '').match(new RegExp('^' + field + ': (.+)$','im'))?.[1];
+      }
+      const resumed = Boolean(args.sessionID || args.task_id);
+      let event;
+      try { event = fixEvent(report, notes, resumed); }
+      catch { event = { kind: 'fix', generatedAt: report.generatedAt, fingerprint, resumed, notesUnavailable: true }; }
+      await reserveFix(root, plan.state, report, event, config.policy);
     }
     return;
   }

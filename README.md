@@ -57,7 +57,7 @@ Omit --config for the default portable harness. For tailored docs or full bootst
 1. Ask an agent to /write-plan, or create a draft in docs/exec-plans/active/ using the template.
 2. Review and approve its status.
 3. Run /start-plan --plan docs/exec-plans/active/<file>.md using the chosen agent. It implements the plan, runs the harness and delegates a fresh read-only audit after verification passes.
-4. The fixer addresses verification failures and confirmed in-scope audit findings, with up to five total attempts. After each edit the orchestrator reruns verification and the internal audit.
+4. Verification failures and confirmed audit findings share five standard fix attempts. Each further attempt requires evidence of progress, up to eight by default. The orchestrator reruns verification after every fix and requests a fresh independent audit after every pass. Audits do not consume fix attempts.
 5. After a clean audit, the agent shares the evidence and waits for your external review. Paste feedback into the implementation or audit session. The auditor assesses each point, then the orchestrator assigns confirmed, in-scope fixes and repeats verification and audit. If any point is disputed, take the complete assessment back to the reviewer before continuing.
 6. Confirm the external review is resolved. The agent then asks for approval to run the completion gate, mark the plan done, archive it and commit with the proposed message. Your approval in a later message authorizes the local commit. The agent reports its hash and message.
 7. Invoke /update-docs explicitly when docs need cleanup, correction or reorganization.
@@ -65,6 +65,12 @@ Omit --config for the default portable harness. For tailored docs or full bootst
 Portable mode installs command skills under .agents/skills/ and canonical instructions under .broke-harness/commands/. Native slash discovery depends on the host. The chosen host needs independent read-only audit and fixer delegation to run /start-plan. OpenCode is an explicit optional adapter, with namespaced roles and policy hooks. Other runtime-specific adapters and live-provider compatibility are not certified.
 
 Use `/commit [--plan <path>]` to commit staged changes locally outside an in-progress plan. The subject uses the plan's type and a concise summary, such as `fix/Preserve task order`.
+
+### Fix attempts
+
+Set `policy.maxCombinedFixAttempts` in the install configuration to an integer from 5 through 8. A value of 5 disables extensions. The default of 8 permits up to three additional fixes, one at a time. Upgrading a legacy fixed limit of 3 or 5 adopts this default. Finish active plans before upgrading because their configuration is pinned.
+
+Each extension requires a changed worktree and fewer failed commands, newly passing verification, fewer audit findings without more must-fix findings, or a fresh diagnosis supported by changed evidence. A recurring regression or two unsuccessful attempts at the same failure without new evidence stop the loop early. Run `node tools/harness/metrics.mjs` to see the reason for each extension, total `extendedAttempts` and the number of plans `completedAfterExtension`.
 
 ## Migrating from versions before 0.4
 

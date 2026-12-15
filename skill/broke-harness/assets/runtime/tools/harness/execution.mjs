@@ -18,7 +18,8 @@ export async function recordAudit(root, state, report, audit) {
   if (!state) return;
   try {
     const event = auditEvent(report, audit);
-    if (!(await history(root, state)).some(e => e.auditId === event.auditId)) await append(root, state, event);
+    const latest = (await history(root, state)).findLast(e => e.kind === 'audit');
+    if (latest?.generatedAt !== event.generatedAt || latest?.auditId !== event.auditId) await append(root, state, event);
   } catch (error) { console.warn('Audit metrics unavailable:', error.message); }
 }
 
@@ -45,8 +46,11 @@ export function verificationEvent(report) {
 
 export function auditEvent(report, audit) {
   const findings = [...audit.mustFix, ...audit.shouldFix];
+  // Ignore reordered findings and new task IDs or timestamps when comparing evidence.
+  const explanations = findings.map(f => f.explanation?.trim()).filter(Boolean).sort();
   return {
     kind: 'audit', generatedAt: report.generatedAt, fingerprint: report.changeFingerprint,
+    evidenceDigest: explanations.length ? digest(JSON.stringify(explanations)) : undefined,
     outcome: audit.outcome, feedbackPoints: audit.feedbackAssessment.length,
     confirmedPoints: audit.feedbackAssessment.filter(p => p.assessment === 'confirmed').length,
     mustFix: audit.mustFix.length, shouldFix: audit.shouldFix.length,
@@ -56,7 +60,8 @@ export function auditEvent(report, audit) {
 
 export function fixEvent(report, notes, resumed) {
   const event = { kind: 'fix', generatedAt: report.generatedAt, fingerprint: report.changeFingerprint, resumed };
-  for (const key of ['hypothesis', 'approach', 'uncertainty']) {
+  for (const key of ['hypothesis', 'approach', 'uncertainty', 'diagnosisEvidence']) {
+    if (key === 'diagnosisEvidence' && notes[key] === undefined) continue;
     const value = notes[key]?.trim();
     if (!value || value.length > 400 || /[\r\n]/.test(value)) throw new Error('Provide a short, single-line ' + key + ' for this fix');
     if (/\b(?:password|token|secret|authorization|api.key)\s*[:=]|\bbearer\s+|-----BEGIN .*KEY/i.test(value))
@@ -128,7 +133,7 @@ export function summarize(events) {
     audits: audits.length, findings: audits.reduce((n,a) => n + a.findings.length, 0),
     feedbackPoints: audits.reduce((n,a) => n + a.feedbackPoints, 0),
     confirmedPoints: audits.reduce((n,a) => n + a.confirmedPoints, 0),
-    fixAttempts: attempts.length, attempts, failures,
+    fixAttempts: attempts.length, extendedAttempts: attempts.filter(a => a.extensionReason).length, attempts, failures,
   };
 }
 
@@ -155,7 +160,9 @@ export async function metrics(root, plan) {
     tokenUsage: metered.length ? sum('tokenUsage') : null,
     reviewWaitMs: sum('reviewWaitMs'), audited: audited.length,
     firstAuditCleanRate: audited.length ? audited.filter(e => e.firstAuditClean).length / audited.length : null,
-    verifiedAfterFix: sum('verifiedAfterFix'),
+    verifiedAfterFix: sum('verifiedAfterFix'), extendedAttempts: sum('extendedAttempts'),
+    extendedExecutions: executions.filter(e => e.extendedAttempts).length,
+    completedAfterExtension: executions.filter(e => e.extendedAttempts && e.completedAt).length,
     byRisk: Object.fromEntries(['light','standard','critical'].map(level => {
       const group = executions.filter(e => e.risk === level);
       return [level, { started: group.length, completed: group.filter(e => e.completedAt).length,
