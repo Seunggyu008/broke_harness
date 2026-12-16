@@ -24,7 +24,7 @@ import {
 import { checkPlanState } from "./plan-state.mjs";
 
 import { record, recordAudit } from '../harness/execution.mjs';
-import { validateReview, checkProof } from '../harness/proof.mjs';
+import { validateReview, checkProof, workflow, manualChecks, validateObservations } from '../harness/proof.mjs';
 
 const MAX_ARTIFACT_AGE_MS = 24 * 60 * 60 * 1000;
 const ACCEPTANCE_EVIDENCE_TYPES = new Set(["automated", "manual", "audit"]);
@@ -42,12 +42,12 @@ export async function main(argv = process.argv.slice(2)) {
   const archivePlan = resolveRepoPath(getArchivePlanPath(plan.relativePath));
 
   const harness = resolveRepoPath(options.harness);
-  const audit = resolveRepoPath(options.audit);
-  for (const item of [plan, archivePlan, harness, audit]) await assertSafeRepoPath(repoRoot, item.relativePath);
+  const audit = options.audit ? resolveRepoPath(options.audit) : null;
+  for (const item of [plan, archivePlan, harness, audit].filter(Boolean)) await assertSafeRepoPath(repoRoot, item.relativePath);
   const [planText, harnessReport, auditResult] = await Promise.all([
     readFile(plan.absolutePath, "utf8"),
     readJson(harness.absolutePath, "Harness report"),
-    readJson(audit.absolutePath, "Audit result"),
+    audit ? readJson(audit.absolutePath, "Audit result") : undefined,
   ]);
 
   const statusMatch = planText.match(/^- Status:\s*`([^`]+)`\s*$/m);
@@ -64,11 +64,12 @@ export async function main(argv = process.argv.slice(2)) {
 
   const changedFiles = await getChangedFiles(repoRoot);
   const currentHeadRevision = await getHeadRevision(repoRoot);
+  const contract = parseHarnessContract(planText);
   const state = await checkPlanState(
     repoRoot,
     plan.relativePath,
     currentHeadRevision,
-    parseHarnessContract(planText),
+    contract,
     parseAcceptanceCriteria(planText),
   );
   const currentChangeFingerprint = await computeChangeFingerprint(
@@ -76,7 +77,20 @@ export async function main(argv = process.argv.slice(2)) {
     changedFiles,
   );
 
+  let observations;
+  if (!audit) {
+    if (workflow(contract).audit) throw new Error('This plan requires --audit <result-path>');
+    if (!state?.executionId || state.executionId !== harnessReport?.executionId)
+      throw new Error('Light completion requires a matching pinned execution');
+    // Do not bypass a requested review by dropping the audit argument.
+    const prior = await optionalArtifact('.tmp/audit-result.json');
+    if (prior?.planPath === plan.relativePath && prior.harnessChangeFingerprint === currentChangeFingerprint)
+      throw new Error('A review exists for these changes. Supply the latest clean result with --audit <result-path>');
+    if (manualChecks(contract).length) observations = await optionalArtifact('.tmp/observations.json');
+  }
+
   validateCompletionArtifacts({
+    observations,
     auditResult,
     currentChangeFingerprint,
     currentHeadRevision,
@@ -115,7 +129,7 @@ export async function main(argv = process.argv.slice(2)) {
       `Plan could not be completed and archived to ${archivePlan.relativePath}: ${error.message}`,
     );
   }
-  await recordAudit(repoRoot, state, harnessReport, auditResult);
+  if (audit) await recordAudit(repoRoot, state, harnessReport, auditResult);
   await record(repoRoot, state, { kind: 'completed', fingerprint: currentChangeFingerprint });
   let gitResult = "No Git mutations were performed.";
   if (options.commitMessage) {
@@ -152,8 +166,14 @@ export async function main(argv = process.argv.slice(2)) {
     }
   }
   console.log(
-    `Plan status updated: in-progress -> done and archived to ${archivePlan.relativePath}; harness and audit evidence is fresh for ${currentChangeFingerprint}. ${gitResult}`,
+    `Plan status updated: in-progress -> done and archived to ${archivePlan.relativePath}; required evidence is fresh for ${currentChangeFingerprint}. ${gitResult}`,
   );
+}
+
+async function optionalArtifact(file) {
+  const target = await assertSafeRepoPath(repoRoot, file);
+  try { return JSON.parse(await readFile(target, 'utf8')); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
 }
 
 export function getArchivePlanPath(planPath) {
@@ -213,9 +233,9 @@ export function parseArgs(argv) {
     throw new Error(`Unknown argument: ${arg}`);
   }
 
-  if (!options.plan || !options.harness || !options.audit) {
+  if (!options.plan || !options.harness) {
     throw new Error(
-      "Usage: node tools/exec-plans/complete-plan.mjs <plan-path> --harness <report-path> --audit <result-path> --approve <fingerprint> [--commit-message <message>]",
+      "Usage: node tools/exec-plans/complete-plan.mjs <plan-path> --harness <report-path> [--audit <result-path>] --approve <fingerprint> [--commit-message <message>]",
     );
   }
 
@@ -223,6 +243,7 @@ export function parseArgs(argv) {
 }
 
 export function validateCompletionArtifacts({
+  observations,
   auditResult,
   currentChangeFingerprint,
   currentHeadRevision,
@@ -253,7 +274,7 @@ export function validateCompletionArtifacts({
     typeof harnessReport.headRevision !== "string" || !harnessReport.headRevision ||
     (currentHeadRevision !== undefined && harnessReport.headRevision !== currentHeadRevision)
   ) {
-    throw new Error("Harness report is stale because the starting revision changed. Rerun the harness and audit.");
+    throw new Error("Harness report is stale because the starting revision changed. Rerun verification and any applicable audit.");
   }
 
   if (harnessReport.planPath !== planPath) {
@@ -269,7 +290,7 @@ export function validateCompletionArtifacts({
       !isDeepStrictEqual(harnessReport.acceptanceCriteria, parseAcceptanceCriteria(planText))
     )
   ) {
-    throw new Error("Harness contract or acceptance criteria do not match the current plan. Rerun the harness and audit.");
+    throw new Error("Harness contract or acceptance criteria do not match the current plan. Rerun verification and any applicable audit.");
   }
 
   if (
@@ -277,7 +298,7 @@ export function validateCompletionArtifacts({
     harnessReport.changeFingerprint !== currentChangeFingerprint
   ) {
     throw new Error(
-      "Harness report is stale because the current changed-file contents do not match its fingerprint. Rerun the harness and audit.",
+      "Harness report is stale because the current changed-file contents do not match its fingerprint. Rerun verification and any applicable audit.",
     );
   }
 
@@ -285,6 +306,11 @@ export function validateCompletionArtifacts({
   const harnessAge = nowMs - harnessGeneratedAt;
   if (harnessAge < 0 || harnessAge > MAX_ARTIFACT_AGE_MS) throw new Error('Harness report is outside the 24-hour completion freshness window.');
   if (!Array.isArray(harnessReport.acceptanceCriteria) || !harnessReport.acceptanceCriteria.length || harnessReport.acceptanceCriteria.some((item, index) => !item || item.id !== `AC-${index + 1}` || typeof item.text !== 'string' || !item.text.trim())) throw new Error('Harness acceptance criteria must contain unique ordered AC IDs and non-empty text.');
+  if (auditResult === undefined && !workflow(harnessReport.harnessContract).audit) {
+    validateCoverage(harnessReport.harnessContract, harnessReport.acceptanceCriteria);
+    validateObservations(harnessReport, observations);
+    return;
+  }
   if (!auditResult || typeof auditResult !== 'object' || Array.isArray(auditResult)) {
     throw new Error('Completion requires a structured audit JSON object.');
   }

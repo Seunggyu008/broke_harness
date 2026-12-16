@@ -57,7 +57,7 @@ This section explains the implementation. It does not add edit scope beyond `Har
 }
 ```
 
-Choose light, standard or critical based on consequences. Critical needs an additional `check` describing a specific integration or boundary observation, optionally a one-based behavioral `test`. For a fix, add a `regression` map for every corrected defect. See the [guide](README.md) for required proof and exception formats.
+Choose light, standard or critical based on consequences. Critical needs an additional `check` describing a specific integration or boundary observation, optionally a one-based behavioral `test`. Use a focused verify list for light work and full verification otherwise. For fixes add a `regression` map when opting in on light work, when reproducible on standard work, and always for critical work. Independent audit is optional only for light work. External review is optional for light and standard. Set `risk.audit` or `risk.externalReview` to true to request extra review. See the [guide](README.md) for required proof and exception formats.
 
 `allowedPaths` is the sole edit and audit scope. `verify` is the sole required-command list. Commands run from the repository root. The plan file itself is excluded from scope checks.
 
@@ -68,7 +68,7 @@ Map each criterion in `coverage` to its behavioral test using the one-based posi
 - <One concrete observable outcome per top-level bullet>
 - <Include required deterministic coverage or compatibility behavior>
 
-The harness assigns stable-in-order IDs (`AC-1`, `AC-2`, and so on). The implementation report explains the evidence and remaining uncertainty for each criterion. The required independent audit provides exactly one verified evidence record per ID before the agent requests completion approval.
+The harness assigns stable-in-order IDs (`AC-1`, `AC-2`, and so on). The implementation report explains the evidence and remaining uncertainty for each criterion. When auditing, the independent auditor provides exactly one verified evidence record per ID before the agent requests completion approval.
 
 ## Optional Runtime Checks
 

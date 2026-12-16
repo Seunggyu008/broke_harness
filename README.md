@@ -1,16 +1,22 @@
-# broke-harness 0.8
+# broke-harness 0.9.0
 
 A project-aware skill that creates and upgrades a development harness. Initialization uses AGENT.md (or AGENTS.md) and ARCHITECTURE.md to tailor the harness and optionally scaffold a new project.
 
-## What changed in 0.8
+## What changed in 0.9.0
 
-- Preview installation or upgrade with `--dry-run --summary`. Inspect individual edits with `--dry-run --diff "<path>"`. Omitting either view returns the full preview. Each view uses the same content-bound approval. Stop on owner conflicts. Run `doctor.mjs --tests --summary` for concise successful test counts and full failures.
-- Plans now classify risk as light, standard or critical. Every tier retains approval, ordered verification, independent audit, external review and the completion gate. Critical changes require a specific check and its observed outcome.
-- For a reproducible fix, write only the regression test, then run `node tools/harness/run.mjs --plan <path> --reproduce` before application edits. The harness verifies the same test and its passing output after the fix. Review a specific alternative check when reproduction is impractical.
-- Use `broke_harness metrics` or `node tools/harness/metrics.mjs` in an installed project. Add `--plan <active-path> --history` to see failures and previous fixes in the current execution. Metrics are local and optional. Approval and verification rely on separate evidence.
-- The OpenCode adapter supports V2 background audit receipts and the legacy server interface. The same six roles handle all risk levels.
+| Approved risk | Verification | Pre-fix reproduction | Independent audit | Who fixes | External review |
+| --- | --- | --- | --- | --- | --- |
+| Light | Focused | Optional | Optional | Implementer | Optional |
+| Standard | Full | When reproducible | Required | Implementer for failed checks, fixer for audit findings | Optional |
+| Critical | Full | Required for fixes | Required | Separate fixer | Required |
 
-Finish any in-progress plan on its current runtime before upgrading. Review older fix drafts for regression coverage before approval. See the [execution guide](skill/broke-harness/assets/docs/exec-plans/README.md) for examples.
+Choose the verification list during planning. Every run executes all approved commands in order. Set `risk.audit` or `risk.externalReview` to true to opt in to extra review. Plans without a risk field keep the previous audit, fixer, external review pause and regression requirements. Every plan still needs approval before implementation, a clean committed baseline, scope checks, behavioral coverage and explicit completion approval.
+
+A light plan can finish in one portable agent session. The agent presents the result and proposed commit together after verification. Audit-free completion still checks the current report, pinned execution, any manual observations, regression proof and approval fingerprint. External review is a conversation step coordinated by the agent.
+
+For a standard fix, include a regression entry when the failure can be isolated before implementation. Critical fixes require automated reproduction. Older critical drafts with manual-only reproduction need revision and approval. Finish active plans on their existing runtime before upgrading. Review the risk and review options on older drafts. The updater preserves owner files and plans.
+
+Local metrics record execution events automatically. View them with `broke_harness metrics`. See the [execution guide](skill/broke-harness/assets/docs/exec-plans/README.md) for examples.
 
 ## Use the skill
 
@@ -56,13 +62,13 @@ Omit --config for the default portable harness. For tailored docs or full bootst
 
 1. Ask an agent to /write-plan, or create a draft in docs/exec-plans/active/ using the template.
 2. Review and approve its status.
-3. Run /start-plan --plan docs/exec-plans/active/<file>.md using the chosen agent. It implements the plan, runs the harness and delegates a fresh read-only audit after verification passes.
-4. Verification failures and confirmed audit findings share five standard fix attempts. Each further attempt requires evidence of progress, up to eight by default. The orchestrator reruns verification after every fix and requests a fresh independent audit after every pass. Audits do not consume fix attempts.
-5. After a clean audit, the agent shares the evidence and waits for your external review. Paste feedback into the implementation or audit session. The auditor assesses each point, then the orchestrator assigns confirmed, in-scope fixes and repeats verification and audit. If any point is disputed, take the complete assessment back to the reviewer before continuing.
-6. Confirm the external review is resolved. The agent then asks for approval to run the completion gate, mark the plan done, archive it and commit with the proposed message. Your approval in a later message authorizes the local commit. The agent reports its hash and message.
+3. Run /start-plan --plan docs/exec-plans/active/<file>.md. The agent implements the plan, runs verification and follows the approved review requirements.
+4. Each correction consumes one combined attempt. Rerun all approved checks and repeat applicable reviews. Audits do not spend fix attempts.
+5. When external review applies, share feedback or confirm review is resolved. Disputed points pause the batch for your direction.
+6. Review the evidence and proposed message. A separate approval authorizes the gate, archival and a scoped local commit. The agent reports its hash and message.
 7. Invoke /update-docs explicitly when docs need cleanup, correction or reorganization.
 
-Portable mode installs command skills under .agents/skills/ and canonical instructions under .broke-harness/commands/. Native slash discovery depends on the host. The chosen host needs independent read-only audit and fixer delegation to run /start-plan. OpenCode is an explicit optional adapter, with namespaced roles and policy hooks. Other runtime-specific adapters and live-provider compatibility are not certified.
+Portable mode installs command skills under .agents/skills/ and canonical instructions under .broke-harness/commands/. Native slash discovery depends on the host. The host needs independent read-only audit and fixer delegation only for steps that use those roles. OpenCode is an explicit optional adapter, with namespaced roles and policy hooks. Other runtime-specific adapters and live-provider compatibility are not certified.
 
 Use `/commit [--plan <path>]` to commit staged changes locally outside an in-progress plan. The subject uses the plan's type and a concise summary, such as `fix/Preserve task order`.
 

@@ -2,7 +2,7 @@
 name: broke-harness
 description: Handle broke_harness commands to initialize or upgrade a project-aware development harness and enable its workflow commands in the current agent session.
 metadata:
-  version: "0.8.0"
+  version: "0.9.0"
 ---
 
 Handle `broke_harness`, `/broke_harness`, or the host's explicit skill invocation (in Codex, `$broke-harness`). Use only the reference for the selected command. Resolve helpers from this skill and the project from the invocation workspace. Quote both paths. Stay in the workspace and use a direct target such as `"Client Project (v2)"`. Never walk up from the skill directory. Do not inspect secrets, .env files, credentials or unrelated host paths.

@@ -19,8 +19,7 @@ async function main([flag, plan, action, ...extra]) {
   const head = await getHeadRevision(root);
   const state = await checkPlanState(root, plan, head, parseHarnessContract(source), parseAcceptanceCriteria(source));
   if (!state || parsePlanStatus(source) !== 'in-progress') throw new Error('Active execution required');
-  const events = await history(root, state);
-  if (action === '--history') return events.filter(e => ['fix','audit'].includes(e.kind) || e.status === 'FAIL').slice(-12);
+  if (action === '--history') return (await history(root, state)).filter(e => ['fix','audit'].includes(e.kind) || e.status === 'FAIL').slice(-12);
   if (action === '--tokens' || action === '--waiting' || action === '--returned') {
     if (action === '--tokens' && !/^\d{1,12}$/.test(extra[0])) throw new Error('Expected cumulative token count');
     await record(root, state, action === '--tokens' ? {kind:'usage', tokens:Number(extra[0])} : {kind:action.slice(2)});
@@ -30,17 +29,24 @@ async function main([flag, plan, action, ...extra]) {
   if (report.planPath !== plan || report.headRevision !== head || state.executionId !== report.executionId ||
       report.ci || report.baseRef || report.changeFingerprint !== await computeChangeFingerprint(root, await getChangedFiles(root)))
     throw new Error('Current local harness report required');
-  if (action === '--audit') {
+  if (action === '--audit' || report.status === 'PASS') {
     const audit = JSON.parse(await read('.tmp/audit-result.json'));
     if (report.status !== 'PASS' || audit.planPath !== plan || audit.harnessGeneratedAt !== report.generatedAt ||
         audit.harnessChangeFingerprint !== report.changeFingerprint || !['clean','fixable','blocked'].includes(audit.outcome))
       throw new Error('Audit must match the current passing report');
     await recordAudit(root, state, report, audit);
-  } else {
-    const notes = JSON.parse(await read('.tmp/fix-attempt.json'));
-    if (notes.harnessGeneratedAt !== report.generatedAt || typeof notes.resumed !== 'boolean') throw new Error('Current fix notes and boolean resumed required');
+  }
+  if (action === '--fix') {
+    // Basic reservations need no hand-authored telemetry. Keep matching diagnostic notes optional.
+    let notes;
+    try { notes = JSON.parse(await read('.tmp/fix-attempt.json')); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; }
+    const current = notes?.harnessGeneratedAt === report.generatedAt;
+    if (current && typeof notes.resumed !== 'boolean') throw new Error('Current fix notes require boolean resumed');
+    const event = current ? fixEvent(report, notes, notes.resumed) :
+      { kind: 'fix', generatedAt: report.generatedAt, fingerprint: report.changeFingerprint, notesUnavailable: true };
     const policy = state.configurationHash ? JSON.parse(await read('broke-harness.config.json')).policy : undefined;
-    const result = await reserveFix(root, state, report, fixEvent(report, notes, notes.resumed), policy);
+    const result = await reserveFix(root, state, report, event, policy);
     return { executionId: state.executionId, action, ...result };
   }
   return { executionId: state.executionId, action };

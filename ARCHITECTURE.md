@@ -1,4 +1,4 @@
-# Architecture for broke-harness 0.8
+# Architecture for broke-harness 0.9.0
 
 ## Purpose
 
@@ -22,11 +22,24 @@ Read source docs + inspect workspace
   -> author project-specific docs/scaffold -> preview -> install -> verify
 
 Draft active plan -> user approves -> chosen agent starts/resumes
-  -> implement within contract -> deterministic verification -> fresh read-only audit
-  -> fix confirmed findings and rerun verification and audit as needed
-  -> clean audit -> user-led external review -> user confirms review is resolved
+  -> reproduce planned defects before application edits
+  -> implement within contract -> run all approved checks -> audit when applicable
+  -> fix confirmed findings and repeat verification and applicable reviews
+  -> user closes external review when applicable
   -> explicit user completion + commit approval -> validate evidence -> done + local archive -> scoped Git commit
 ```
+
+The workflow function in tools/harness/proof.mjs derives the route from the pinned contract. Start prints it and verification records it. Completion and OpenCode recompute it from the plan so a changed summary cannot remove an audit.
+
+| Approved risk | Verification | Pre-fix reproduction | Independent audit | Who fixes | External review |
+| --- | --- | --- | --- | --- | --- |
+| Light | Focused | Optional | Optional | Implementer | Optional |
+| Standard | Full | When reproducible | Required | Implementer for failed checks, fixer for audit findings | Optional |
+| Critical | Full | Required for fixes | Required | Separate fixer | Required |
+
+Choose the verification list during planning. Every run executes all approved commands in order. Set `risk.audit` or `risk.externalReview` to true to opt in to extra review. Plans without a risk field keep the previous audit, fixer, external review pause and regression requirements. Every plan still needs approval before implementation, a clean committed baseline, scope checks, behavioral coverage and explicit completion approval.
+
+A standard fix includes a regression entry when the failing behavior is reproducible in isolation. Each automated entry activates proof. The agent coordinates external review in conversation. It does not create a second identity or user-authentication mechanism.
 
 Git initialization, the initial baseline commit, branches, resets and pushes remain user-controlled. Installation does not require Git; execution-plan verification uses Git diff/HEAD and requires a clean committed starting baseline. Keep implementation uncommitted until completion approval: an earlier commit invalidates the pinned baseline and requires reconciliation. The final question includes completion and a proposed descriptive commit message; any later unambiguous approval authorizes both, regardless of wording. After validation and local archival, complete-plan.mjs with --commit-message stages the approved paths plus archival and creates a local commit. It excludes unrelated index entries. Gate failure prevents Git mutations; Git failure after archival preserves completed files and any staging for recovery. Omitting the option retains archive-only completion when explicitly requested. No push occurs.
 
@@ -36,15 +49,15 @@ The `broke_harness` entry point is registered using scripts/register.mjs. Regist
 
 Portable mode is default. Canonical command instructions live in .broke-harness/commands/, with discoverable .agents/skills/<command>/SKILL.md wrappers. Hosts may expose these as slash commands or require an explicit skill/file invocation. This is portable instruction delivery, not a claim of native hooks or permission parity across runtimes. Actual access controls come from the chosen host.
 
-Both runtimes use tools/harness/fix-budget.mjs to reserve one fixer delegation per report under a local lock. Five standard attempts cover verification and audit fixes together. The configured ceiling is 5–8 (default 8). Every extension requires a changed fingerprint and progress against the previous fix. A smaller failing command set, newly passing verification, fewer audit findings without increased must-fix count, or a fresh diagnosis backed by changed diagnostic hashes qualifies. Repeated failures without evidence and recurring regressions stop the loop early. The journal records extension reasons and the counter survives session resumes.
+Both runtimes use tools/harness/fix-budget.mjs to reserve one correction per failed verification or fixable audit report under a local lock. Five standard attempts cover verification and audit fixes together. The configured ceiling is 5–8 (default 8). Every extension requires a changed fingerprint and progress against the previous fix. A smaller failing command set, newly passing verification, fewer audit findings without increased must-fix count, or a fresh diagnosis backed by changed diagnostic hashes qualifies. Repeated failures without evidence and recurring regressions stop the loop early. The journal records extension reasons and the counter survives session resumes.
 
-OpenCode is optional. It installs six command bridges, namespaced configurable roles, and a policy plugin. The orchestrator delegates application edits and runs lifecycle commands. The independent auditor is shell-free and read-only. The orchestrator uses a fresh audit task after every passing harness. Implementation and fix roles default to 150 steps each and the audit role defaults to 100. A dedicated docs agent edits maintained Markdown only. Application roles remain scoped to the pinned plan. Existing agent collisions refuse rather than overwrite effective settings. Question tools are allowed for non-audit roles. Live plugin/model/delegation compatibility needs target validation. Hook tests use synthetic task results.
+OpenCode is optional. It installs six command bridges, namespaced configurable roles, and a policy plugin. The orchestrator delegates application edits and runs lifecycle commands. The independent auditor is shell-free and read-only. When auditing, the orchestrator uses a fresh task for each passing harness. Implementation and fix roles default to 150 steps each and the audit role defaults to 100. A dedicated docs agent edits maintained Markdown only. Application roles remain scoped to the pinned plan. Existing agent collisions refuse rather than overwrite effective settings. Question tools are allowed for non-audit roles. Live plugin/model/delegation compatibility needs target validation. Hook tests use synthetic task results.
 
-The agent coordinates the external review as a conversation stage. A read-only auditor assesses pasted feedback, and the orchestrator delegates confirmed fixes. One disputed point pauses the whole batch for the user to take back to the external reviewer. Fixes return to verification, internal audit and external review. The OpenCode policy rejects completion through the orchestrator when the latest audit for that fingerprint has open findings or disputed feedback, even if a previous clean audit remains on disk.
+The agent coordinates the external review as a conversation stage. The read-only auditor assesses pasted feedback on audited work. Otherwise the light implementer checks feedback before making revisions. One disputed point pauses the whole batch for the user to take back to the external reviewer. Fixes repeat verification and applicable review. The OpenCode policy rejects completion through the orchestrator when the latest audit for that fingerprint has open findings or disputed feedback, even if a previous clean audit remains on disk.
 
 ## Deterministic lifecycle
 
-The core derives from reference-implementation/tools: start-plan, plan-state, run, change-state, and complete-plan. Preserve scope checking, ordered command results, configuration/contract/criteria pinning, content fingerprints, required documentation synchronization and freshness. Completion requires a current passing local report, a clean structured audit bound to that report, and explicit fingerprint-bound approval. --commit-message adds the approved local commit after the gate and archival; the agent supplies a concise summary of the actual implementation. --audit supplies the required audit artifact. Both runtimes use the same completion gate. Portable execution requires a host with independent read-only audit and fixer delegation. The normal-file fingerprint domain remains meport-change-state-v1 for compatibility.
+The core derives from reference-implementation/tools: start-plan, plan-state, run, change-state, and complete-plan. Preserve scope checking, ordered command results, configuration/contract/criteria pinning, content fingerprints, required documentation synchronization and freshness. Completion requires a current passing local report, a clean structured audit bound to that report when applicable, and explicit fingerprint-bound approval. Unaudited light work with alternative checks must supply .tmp/observations.json bound to the current report timestamp and fingerprint. --commit-message adds the approved local commit after the gate and archival; the agent supplies a concise summary of the actual implementation. Use --audit for every audited plan. Both runtimes use the same completion gate. Portable hosts need delegation only for roles used by the workflow. The normal-file fingerprint domain remains meport-change-state-v1 for compatibility.
 
 Original hardening remains: close-based Git output collection, NUL-delimited filenames, both rename paths, symlink/secret boundaries, and verification-mutation rejection. Reference source remains unchanged during this update. No upstream license was supplied; provenance asserts no new rights.
 
@@ -56,7 +69,7 @@ The pinned contract maps each criterion to a one-based index into the ordered ve
 
 ### Execution records and proof
 
-The start record gets a new execution ID only on start or legacy adoption. A resume retains the pinned identity. The journal key combines that ID with the active path, original HEAD and start timestamp. Local JSONL events under `.tmp/harness/executions` carry command indices and log paths, measured durations, audit counts, and short fixer notes. The metrics command filters by original plan path or returns recent history from the active execution. OpenCode records audits and fix attempts from policy hooks. Portable agents record those events through the metrics helper. Missing telemetry cannot supply approval or replace an audit. No model billing data is inferred.
+The start record gets a new execution ID only on start or legacy adoption. A resume retains the pinned identity. The journal key combines that ID with the active path, original HEAD and start timestamp. Local JSONL events under `.tmp/harness/executions` carry command indices and log paths, measured durations, audit counts, and short fixer notes. The metrics command filters by original plan path or returns recent history from the active execution. OpenCode records audits and fix attempts from policy hooks. Portable correction reservations import current findings automatically, and completion records supplied audits. Notes, history queries and review wait markers are optional. Missing telemetry cannot supply approval or replace an audit. No model billing data is inferred.
 
 The contract binds risk and regression entries to the baseline. At reproduction only the active plan and explicitly listed test files may have changed. Approved behavioral commands must fail with exit 1 and the expected failure text. A separate proof file records fingerprints of the test files and original logs. Local verification checks them and captures passing log hashes. The completion helper recomputes the evidence before any archival. The auditor assesses assertion meaning, exceptions, and required risk observations. Output markers cannot prove correctness by themselves. Archived comparisons do not require a local pre-fix capture.
 

@@ -1,3 +1,11 @@
+# 0.9.0 validation on 2026-12-16
+
+Windows, Node.js 24.14.0. All 173 repository, adapter, packaged runtime and historical reference tests passed, with zero skips or cancellations. The final combined run took 214.7 seconds. An earlier installation consistency check failed while the source bundle was changing. The same check passed against the finished bundle.
+
+Disposable Git projects exercised focused light fixes and approved local commits without an audit, manual observations, stale and blocked evidence, opt-in review, mandatory standard and critical audits, regression proof and OpenCode role selection. Separate migration checks installed the original 0.8.0 bundle in temporary portable and OpenCode projects. Both upgrades preserved a draft, passed doctor and produced no changes on a second preview.
+
+OpenCode hooks used synthetic task results. No live model or reviewer timing was measured. Test duration does not estimate end-to-end workflow speed.
+
 # 0.8 validation on 2026-12-15
 
 Windows, Node.js 24.14.0. The combined run of repository, V2 adapter, packaged lifecycle and historical reference tests passed all 164 tests with zero failures, cancellations or skips. Tests used disposable Git repositories. The repository's reference implementation was unchanged.

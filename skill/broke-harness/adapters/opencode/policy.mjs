@@ -11,6 +11,7 @@ import { validateCompletionArtifacts, validatePassingHarness } from '../../../to
 import { parseAuditPayload } from './v2.mjs';
 
 import { fixEvent, recordAudit } from '../../../tools/harness/execution.mjs';
+import { workflow } from '../../../tools/harness/proof.mjs';
 import { reserveFix } from '../../../tools/harness/fix-budget.mjs';
 
 const READ = new Set(['read','glob','grep','list']);
@@ -72,6 +73,10 @@ export async function authorize({ root, config, role, tool, args }) {
       if (!documentationPath(file)) throw new Error(`Docs command cannot edit ${file}`);
       return;
     }
+    if (role === 'orchestrator' && tool === 'write' && file === '.tmp/observations.json') {
+      if (workflow((await active(root)).contract).audit) throw new Error('Independent audit required');
+      return;
+    }
     if (role === 'orchestrator' && file === '.tmp/audit-result.json') {
       // Orchestrator persists only a validated audit, returned by an independently observed task.
       if (tool !== 'write') throw new Error('Persist the entire audit JSON with write');
@@ -107,8 +112,13 @@ export async function authorize({ root, config, role, tool, args }) {
       const age = Date.now() - Date.parse(report.generatedAt);
       if (report.status !== 'PASS' || report.baseRef !== null || report.ci !== false || report.planStatus !== 'in-progress' || report.planPath !== plan.planPath || report.changeFingerprint !== fingerprint || report.headRevision !== await getHeadRevision(root) || !Number.isFinite(age) || age < 0 || age > 86400000 || !isDeepStrictEqual(report.harnessContract, plan.contract) || !isDeepStrictEqual(report.acceptanceCriteria, parseAcceptanceCriteria(plan.text))) throw new Error('Fresh passing local harness required for independent audit');
     }
-    if (selected === 'fix') {
-      const report = await load(root, '.tmp/harness-report.json');
+    if (selected === 'fix' || selected === 'implement') {
+      const route = workflow(plan.contract).fixer;
+      if (selected === 'fix' && route === 'implementer') throw new Error('Light corrections use the implementer');
+      let report;
+      try { report = await load(root, '.tmp/harness-report.json'); }
+      catch (e) { if (selected === 'implement' && e.code === 'ENOENT') return; throw e; }
+      if (selected === 'implement' && report.executionId !== plan.state.executionId) return;
       const fingerprint = await computeChangeFingerprint(root, await getChangedFiles(root));
       if (report.changeFingerprint !== fingerprint || report.planPath !== plan.planPath || report.headRevision !== await getHeadRevision(root)) throw new Error('Fix requires current harness evidence');
       let review;
@@ -117,6 +127,9 @@ export async function authorize({ root, config, role, tool, args }) {
       if (currentReview && review.audit.feedbackAssessment.some(p => p.assessment !== 'confirmed')) throw new Error('Entire external feedback batch paused; explicit owner direction and fresh assessment required before any fix');
       const verificationFailure = report.status === 'FAIL' && report.issues.length === 0 && report.scope.hasDivergence === false && report.verification.some(v => v.status === 'FAIL');
       const auditedFinding = currentReview && review.audit.outcome === 'fixable' && [...review.audit.mustFix, ...review.audit.shouldFix].length > 0;
+      if (selected === 'implement' && report.status === 'PASS' && !currentReview) return;
+      const separate = route === 'separate' || (route === 'audit-findings' && auditedFinding);
+      if (separate !== (selected === 'fix')) throw new Error(separate ? 'Separate fixer required' : 'Use the implementer for this correction');
       if (!verificationFailure && !auditedFinding) throw new Error('Fix requires failed verification or independently confirmed actionable findings');
       const notes = {};
       for (const field of ['hypothesis','approach','uncertainty','diagnosisEvidence']) {
@@ -140,15 +153,21 @@ export async function authorize({ root, config, role, tool, args }) {
     if (commit && isPlanCommitSubject(commit[1])) return;
     if (new RegExp(`^node tools/exec-plans/start-plan\\.mjs ${planPattern}$`).test(command) || new RegExp(`^node tools/harness/run\\.mjs --plan ${planPattern}(?: --reproduce)?$`).test(command)) return;
     if (command === 'node tools/harness/metrics.mjs' || new RegExp(`^node tools/harness/metrics\\.mjs --plan ${planPattern}(?: --history| --waiting| --returned| --tokens [0-9]{1,12})?$`).test(command)) return;
-    const completion = command.match(new RegExp(`^node tools/exec-plans/complete-plan\\.mjs ${planPattern} --harness \\.tmp/harness-report\\.json --audit \\.tmp/audit-result\\.json --approve (sha256:[a-f0-9]{64})(?: --commit-message "[\\p{L}\\p{N}][\\p{L}\\p{N} .,():/_-]{0,119}")?$`, 'u'));
+    const completion = command.match(new RegExp(`^node tools/exec-plans/complete-plan\\.mjs (${planPattern}) --harness \\.tmp/harness-report\\.json( --audit \\.tmp/audit-result\\.json)? --approve (sha256:[a-f0-9]{64})(?: --commit-message "[\\p{L}\\p{N}][\\p{L}\\p{N} .,():/_-]{0,119}")?$`, 'u'));
     if (completion) {
+      const [, planPath, withAudit, approved] = completion;
+      if (!withAudit) {
+        const plan = await active(root);
+        if (planPath !== plan.planPath || workflow(plan.contract).audit) throw new Error('Independent audit required');
+      }
       let review;
       try { review = await load(root, '.tmp/broke-review-state.json'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-      if (review?.fingerprint !== completion[1]) return;
+      if (review?.fingerprint !== approved) return;
       if (review.audit.feedbackAssessment.some(point => point.assessment !== 'confirmed')) {
         throw new Error('Entire external feedback batch paused; resolve it before completion');
       }
       if (review.audit.outcome !== 'clean') throw new Error('Complete the latest independent audit before completion');
+      if (!withAudit) throw new Error('Persist the latest clean independent audit before completion');
       const receipt = await load(root, '.tmp/broke-audit-receipt.json');
       const audit = await load(root, '.tmp/audit-result.json');
       if (receipt.taskID !== review.taskID || receipt.auditJSON !== JSON.stringify(audit)) {

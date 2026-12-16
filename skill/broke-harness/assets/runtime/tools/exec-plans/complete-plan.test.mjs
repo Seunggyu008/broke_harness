@@ -13,7 +13,7 @@ const HARNESS_TIME = "2026-07-28T10:00:00.000Z";
 const AUDIT_TIME = "2026-07-28T10:05:00.000Z";
 const NOW = Date.parse("2026-07-28T10:10:00.000Z");
 
-test("parseArgs requires both harness and audit artifacts", () => {
+test("parseArgs leaves audit requirements to the pinned contract", () => {
   assert.deepEqual(
     parseArgs([
       PLAN_PATH,
@@ -30,7 +30,7 @@ test("parseArgs requires both harness and audit artifacts", () => {
   );
 
   assert.throws(() => parseArgs([PLAN_PATH]), /--harness/);
-  assert.throws(() => parseArgs([PLAN_PATH, '--harness', '.tmp/harness-report.json']), /--audit/);
+  assert.equal(parseArgs([PLAN_PATH, '--harness', '.tmp/harness-report.json']).audit, null);
 });
 
 test('completion accepts a descriptive commit message and rejects blank or multiline messages', () => {

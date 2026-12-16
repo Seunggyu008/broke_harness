@@ -254,6 +254,40 @@ test('portable verification shares the configured fix budget across resume and a
   assert.equal(totals.resumes,1);
 });
 
+test('installed OpenCode enforces the approved correction and completion routes', async t => {
+  for (const level of ['light','standard','critical']) {
+    const f = await fixture(t);
+    await install(f);
+    f.commit();
+    const risk = {level,reason:'Fixture update'};
+    if (level === 'critical') risk.check = 'Confirm shared update';
+    await f.write(PLAN,planText('approved',{...CONTRACT,risk}));
+    const config = JSON.parse(await f.read('broke-harness.config.json'));
+    const {authorize} = await import(pathToFileURL(path.join(f.root,'.broke-harness/adapters/opencode/policy.mjs')));
+    const invoke = (tool,args) => authorize({root:f.root,config,role:'orchestrator',tool,args});
+    const delegate = role => invoke('subagent',{agent:config.roles[role].agent});
+    f.ok('tools/exec-plans/start-plan.mjs',PLAN);
+    await delegate('implement');
+    await f.write('docs/API.md','Value: 2');
+    f.fail('tools/harness/run.mjs','--plan',PLAN);
+    const separate = level === 'critical';
+    await assert.rejects(delegate(separate ? 'implement' : 'fix'), /fixer required|implementer/);
+    await delegate(separate ? 'fix' : 'implement');
+    await assert.rejects(delegate(separate ? 'fix' : 'implement'), /Already recorded/);
+    await f.write('src/main.mjs','export const value = 2;');
+    f.ok('tools/harness/run.mjs','--plan',PLAN);
+    const report = JSON.parse(await f.read('.tmp/harness-report.json'));
+    const command = 'node tools/exec-plans/complete-plan.mjs ' + PLAN + ' --harness .tmp/harness-report.json --approve ' + report.changeFingerprint;
+    if (level === 'light') {
+      await invoke('shell',{command});
+      await f.write('.tmp/broke-review-state.json',JSON.stringify({fingerprint:report.changeFingerprint,audit:{outcome:'blocked',feedbackAssessment:[]}}));
+      await assert.rejects(invoke('shell',{command}),/latest independent audit/);
+    } else {
+      await assert.rejects(invoke('shell',{command}),/Independent audit required/);
+    }
+  }
+});
+
 test('actual OpenCode plugin hook denies audit writes/shell/MCP/delegation and enforces application scope', async t => {
   const f = await fixture(t);
   await install(f); f.commit();

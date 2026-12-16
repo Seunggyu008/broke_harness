@@ -16,7 +16,7 @@ import {
 import { checkPlanState } from "../exec-plans/plan-state.mjs";
 
 import { record, verificationEvent } from './execution.mjs';
-import { validateExecution, reproduce, regressionProof } from './proof.mjs';
+import { validateExecution, reproduce, regressionProof, workflow } from './proof.mjs';
 
 const PASS = "PASS";
 const FAIL = "FAIL";
@@ -149,6 +149,7 @@ async function main() {
       scope,
       executionId: state?.executionId,
       riskLevel: contract.risk?.level ?? 'standard',
+      workflow: workflow(contract),
       regressionProof: proof,
       harnessContract: contract,
       acceptanceCriteria,
@@ -330,9 +331,13 @@ export function parseHarnessContract(planText) {
       `Harness Contract must be valid JSON: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
-  if (/^- Type:[ \t]*`?fix`?[ \t]*\r?$/mi.test(planText) &&
-      !/^- Status:[ \t]*`done`[ \t]*\r?$/m.test(planText) && !contract?.regression) {
-    throw new Error('Fix plans require regression proof or a reviewed exception');
+  const status = planText.match(/^- Status:\s*`([^`]+)`\s*$/m)?.[1].trim();
+  if (status !== 'done' && /^- Type:[ \t]*`?fix`?[ \t]*\r?$/mi.test(planText)) {
+    if (!contract?.risk && !contract?.regression)
+      throw new Error('Legacy fix plans require regression proof or a reviewed exception');
+    if (contract?.risk?.level === 'critical' && (!contract.regression ||
+        !Object.values(contract.regression).length || Object.values(contract.regression).some(rule => !rule?.test)))
+      throw new Error('Critical fix plans require automated regression proof for every defect');
   }
   return contract;
 }
@@ -634,6 +639,7 @@ function formatMarkdown(report) {
     `- Status: ${report.status}`,
     `- Plan: \`${report.planPath}\``,
     `- Risk: ${report.riskLevel}`,
+    `- Verification: ${report.workflow.verification}, audit: ${report.workflow.audit ? 'required' : 'optional'}, fixer: ${report.workflow.fixer}, external review: ${report.workflow.externalReview ? 'required' : 'optional'}`,
     `- Regression proof: ${Object.keys(report.regressionProof?.cases ?? {}).join(', ') || 'none captured'}`,
     `- Plan Status: \`${report.planStatus}\``,
     `- Base Ref: ${report.baseRef ? `\`${report.baseRef}\`` : "`local-worktree`"}`,

@@ -124,8 +124,8 @@ test('a docs-only folder is new, exposes actual source contents, and installs ha
   for (const name of ['write-plan','start-plan','implement-plan','start-plan-audit','commit','update-docs']) assert.ok((await f.read(`.agents/skills/${name}/SKILL.md`)).startsWith('---\n'));
   assert.match(await f.read('.agents/skills/commit/agents/openai.yaml'), /allow_implicit_invocation: false/);
   const start = await f.read('.broke-harness/commands/start-plan.md');
-  assert.match(start, /After every passing harness, delegate the audit contract/);
-  assert.match(start, /Continue only with a clean audit/);
+  assert.match(start, /Light.*focused/i);
+  assert.match(start, /Standard.*independent audit/i);
   assert.match(start, /five standard fix attempts/);
   const policy = JSON.parse(await f.read('broke-harness.config.json')).policy;
   assert.equal(policy.standardFixAttempts,5);
@@ -460,7 +460,7 @@ test('OpenCode docs maintenance allows docs-only edits and patches, denies code/
   await hooks['tool.execute.before']({sessionID:'orchestrator',tool:'question'},{args:{questions:[]}});
   const invokeCompletion = command => hooks['tool.execute.before']({sessionID:'orchestrator',tool:'bash'},{args:{command}});
   const command = `node tools/exec-plans/complete-plan.mjs ${COMPLETION_ARGS.join(' ')} --approve sha256:${'a'.repeat(64)}`;
-  await assert.rejects(invokeCompletion(command.replace(' --audit .tmp/audit-result.json','')), /Only exact canonical lifecycle commands/);
+  await assert.rejects(invokeCompletion(command.replace(' --audit .tmp/audit-result.json','')), /Exactly one in-progress plan/);
   await invokeCompletion(command);
   await invokeCompletion(command + ' --commit-message "fix: preserve task order"');
   await invokeCompletion(command + ' --commit-message "fix: 작업 순서 유지"');

@@ -4,10 +4,22 @@ Read AGENT.md or AGENTS.md and ARCHITECTURE.md, then use docs/INDEX.md to select
 
 1. Ask an agent to write a plan using TEMPLATE.md, or author it manually. Review all active plans first; resolve material conflicts in paths, behavior or assumptions with the user before choosing an ordering. Record coordination in the plan.
 2. The user reviews and changes the plan status from draft to approved.
-3. Invoke /start-plan --plan docs/exec-plans/active/<file>.md with a host that supports independent read-only audit and fixer delegation. The command implements the plan, runs verification and delegates a fresh audit after the harness passes. Clarification or divergence requires user direction before dependent changes.
-4. The fixer addresses confirmed, in-scope findings. The agent reruns verification and delegates a fresh audit after edits. After a clean audit it shares the evidence and waits for the user's external review. The auditor assesses any pasted feedback point by point. The whole batch pauses if any point or proposed correction is disputed. After confirmed fixes, repeat verification, internal audit and external review.
-5. Once the user confirms external review is resolved and the current audit is clean, ask whether to run the completion gate, archive the plan as done and commit with a proposed descriptive message.
+3. Invoke /start-plan --plan docs/exec-plans/active/<file>.md. The agent follows the approved workflow, verifies the implementation and repeats applicable checks after corrections.
+4. When external review applies, share feedback or close review. Resolve disputed points before editing. Changes reopen applicable review.
+5. Review the evidence and proposed commit. Approve completion separately.
 6. Any unambiguous approval in a later message authorizes the completion gate and local commit. The helper validates current evidence, marks done, moves the plan locally to archive, then stages and commits only the approved changed files plus archival. The agent reports the archive path, commit hash and message. A failed gate leaves the work uncommitted. An explicit archive-only request omits --commit-message.
+
+## Choosing the workflow
+
+| Approved risk | Verification | Pre-fix reproduction | Independent audit | Who fixes | External review |
+| --- | --- | --- | --- | --- | --- |
+| Light | Focused | Optional | Optional | Implementer | Optional |
+| Standard | Full | When reproducible | Required | Implementer for failed checks, fixer for audit findings | Optional |
+| Critical | Full | Required for fixes | Required | Separate fixer | Required |
+
+Choose the verification list during planning. Every run executes all approved commands in order. Set `risk.audit` or `risk.externalReview` to true to opt in to extra review. Plans without a risk field keep the previous audit, fixer, external review pause and regression requirements. Every plan still needs approval before implementation, a clean committed baseline, scope checks, behavioral coverage and explicit completion approval.
+
+Light plans can run in one portable session. On standard fixes include a regression entry when the defect can be reproduced in isolation. Document any limitations. Include automated entries for every critical defect. The presence of an automated entry activates pre-fix proof at any level.
 
 ## Contract
 
@@ -17,9 +29,9 @@ allowedPaths is the sole edit scope; prose does not expand it. verify is the ord
 
 Every active plan needs a `coverage` object in the Harness Contract. Use each acceptance criterion ID exactly once. For example, with `"verify": ["node --check add.mjs", "node --test add.test.mjs"]`, use `"coverage": {"AC-1": {"test": 2}}`. Multiple criteria can reference the same command when it asserts each outcome. A syntax check alone cannot catch subtraction in an addition function.
 
-Where automation is unavailable or inapplicable, use a specific `reason` and alternative `check` instead of `test`. The reviewer must verify the observation before completion. A missing required observation blocks completion. Separate optional runtime observations remain advisory. An audit must include the same one-based `test` number and `evidenceType` of `automated` for test-backed criteria. An exception requires `audit` or `manual` evidence with no test number.
+Where automation is unavailable or inapplicable, use a specific `reason` and alternative `check` instead of `test`. Verify the observation before completion. For unaudited light work with manual checks, save .tmp/observations.json with harnessGeneratedAt and harnessChangeFingerprint copied from the current report and evidence keyed by AC ID, such as `"evidence":{"AC-1":"The display showed 2 after reconnecting"}`. A missing required observation blocks completion. Separate optional runtime observations remain advisory. An audit must include the same one-based `test` number and `evidenceType` of `automated` for test-backed criteria. An exception requires `audit` or `manual` evidence with no test number.
 
-The harness rejects common static commands as behavioral evidence. An independent auditor inspects the actual assertions and their results, including custom scripts whose names cannot establish coverage.
+The harness rejects common static commands as behavioral evidence. The implementer and any independent auditor inspect the actual assertions and their results, including custom scripts whose names cannot establish coverage.
 
 ### Execution evidence
 
@@ -38,11 +50,11 @@ A reproducible Type `fix` plan adds entries such as the following to the contrac
 }
 ```
 
-Use the same one-based command as coverage. List literal test files in scope. Run `node tools/harness/run.mjs --plan <path> --reproduce` after writing tests and before changing application code. The command must exit 1 with the expected failure. The regular run requires exit 0 with the passing marker. The auditor checks assertion meaning and records `regressionEvidence` per AC. For an infeasible reproduction replace the entry with a reviewed `{"reason":"Physical display required","check":"Compare the recorded display before and after reconnecting"}`. Keep alternative evidence available. A changed test invalidates proof.
+Use the same one-based command as coverage. List literal test files in scope. Run `node tools/harness/run.mjs --plan <path> --reproduce` after writing tests and before changing application code. The command must exit 1 with the expected failure. The regular run requires exit 0 with the passing marker. When auditing, check assertion meaning and record `regressionEvidence` per AC. For an infeasible noncritical reproduction replace the entry with a reviewed `{"reason":"Physical display required","check":"Compare the recorded display before and after reconnecting"}`. Keep alternative evidence available. A changed test invalidates proof.
 
 ### Local metrics
 
-`node tools/harness/metrics.mjs` summarizes ignored .tmp/harness/executions journals. Add `--plan <original-active-path>` to filter or append `--history` for an active handoff. First pass counts the first normal verification of each measured execution. Elapsed time spans recorded events including waits. Verification time sums only normal command durations. Reported review waits are subtracted separately. Unrecorded idle time is unknown. Token usage stays null unless the host provides a cumulative count for the current execution via `--plan <path> --tokens <total>`. The metered field counts those executions. A repeated failure counts the same command index failing after a fix, which may have a different cause. Feedback totals count assessments across rounds. Archived executions count as completed even if a later Git commit fails. Deleting local history loses measurements. Commands, log contents and conversations are excluded. Never put secrets in operator notes.
+Execution, verification, correction reservations and completion are recorded automatically. Manual timing and notes are optional. `node tools/harness/metrics.mjs` summarizes ignored .tmp/harness/executions journals. Add `--plan <original-active-path>` to filter or append `--history` for an active handoff. First pass counts the first normal verification of each measured execution. Elapsed time spans recorded events including waits. Verification time sums only normal command durations. Reported review waits are subtracted separately. Unrecorded idle time is unknown. Token usage stays null unless the host provides a cumulative count for the current execution via `--plan <path> --tokens <total>`. The metered field counts those executions. A repeated failure counts the same command index failing after a fix, which may have a different cause. Feedback totals count assessments across rounds. Archived executions count as completed even if a later Git commit fails. Deleting local history loses measurements. Commands, log contents and conversations are excluded. Never put secrets in operator notes.
 
 ## Deterministic helpers
 
@@ -51,12 +63,12 @@ Installation can precede Git. Before starting a real plan, the user initializes 
 ```text
 node tools/exec-plans/start-plan.mjs docs/exec-plans/active/<file>.md
 node tools/harness/run.mjs --plan docs/exec-plans/active/<file>.md
-node tools/exec-plans/complete-plan.mjs docs/exec-plans/active/<file>.md --harness .tmp/harness-report.json --audit .tmp/audit-result.json --approve <current-change-fingerprint> --commit-message "<implementation summary>"
+node tools/exec-plans/complete-plan.mjs docs/exec-plans/active/<file>.md --harness .tmp/harness-report.json [--audit .tmp/audit-result.json] --approve <current-change-fingerprint> --commit-message "<implementation summary>"
 ```
 
-The harness writes .tmp/harness-report.json, .tmp/harness-summary.md, scoped diff evidence and command logs. Passing labels cannot override failed command details, scope divergence or missing docs. Completion rechecks the current plan, contract, HEAD, fingerprint, ordered results and 24-hour freshness. Changes invalidate evidence and require a new harness run, a fresh audit and approval. Comparison-only reports cannot complete a plan. If Git fails after archival, the helper reports that completion passed but the commit failed, preserving files and any staging. Resolve the cause and finish the scoped commit without rerunning archival; never claim a failed commit succeeded.
+Omit the audit argument only on unaudited light plans. The harness writes .tmp/harness-report.json, .tmp/harness-summary.md, scoped diff evidence and command logs. Passing labels cannot override failed command details, scope divergence or missing docs. Completion rechecks the current plan, contract, HEAD, fingerprint, ordered results and 24-hour freshness. Changes invalidate evidence and require a new harness run, any applicable audit and approval. Comparison-only reports cannot complete a plan. If Git fails after archival, the helper reports that completion passed but the commit failed, preserving files and any staging. Resolve the cause and finish the scoped commit without rerunning archival; never claim a failed commit succeeded.
 
-The audit must have empty finding arrays, verified evidence for every criterion and the current harness run's timestamp and fingerprint. Record missing optional browser or device observations as residual uncertainty.
+When performed, the audit must have empty finding arrays, verified evidence for every criterion and the current harness run's timestamp and fingerprint. Record missing optional browser or device observations as residual uncertainty.
 
 /update-docs is separately user-invoked for maintained documentation cleanup. It does not rewrite execution-plan history or silently change approved contracts. Before archival, account for inbound links to the active plan within authorized scope.
 

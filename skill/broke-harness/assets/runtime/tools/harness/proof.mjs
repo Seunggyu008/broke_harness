@@ -8,11 +8,44 @@ const object = o => o && typeof o === 'object' && !Array.isArray(o);
 const automated = contract => Object.entries(contract.regression ?? {}).filter(([, r]) => r.test);
 const proofPath = state => '.tmp/harness/proofs/' + executionKey(state) + '.json';
 
+// Derive decisions from the pinned contract, never from mutable report labels.
+export function workflow(contract) {
+  const { risk } = contract;
+  const light = risk?.level === 'light';
+  const strict = !risk || risk.level === 'critical';
+  return {
+    verification: light ? 'focused' : 'full',
+    reproduce: automated(contract).length > 0,
+    audit: !light || risk.audit === true,
+    fixer: light ? 'implementer' : strict ? 'separate' : 'audit-findings',
+    externalReview: strict || risk.externalReview === true,
+  };
+}
+
+export function manualChecks({ coverage, regression }) {
+  return Object.keys(coverage).filter(id => !coverage[id].test ||
+    (regression?.[id] && !regression[id].test));
+}
+
+export function validateObservations(report, observations) {
+  const ids = manualChecks(report.harnessContract);
+  if (!ids.length) return;
+  if (observations?.harnessGeneratedAt !== report.generatedAt ||
+      observations?.harnessChangeFingerprint !== report.changeFingerprint ||
+      ids.some(id => !text(observations.evidence?.[id]))) {
+    throw new Error('Current manual observations required in .tmp/observations.json for ' + ids.join(', '));
+  }
+}
+
 export function validateExecution(contract, staticOnly, matchesAny) {
   const { risk, regression, coverage, verify } = contract;
   if (risk !== undefined) {
     if (!object(risk) || !['light','standard','critical'].includes(risk.level) || !text(risk.reason))
       throw new Error('Risk requires light, standard or critical and a reason');
+    for (const field of ['audit', 'externalReview']) {
+      if (risk[field] !== undefined && risk[field] !== true)
+        throw new Error('Optional risk.' + field + ' must be true when supplied');
+    }
     if (risk.level === 'critical') {
       const test = risk.test;
       if (!text(risk.check) || (test !== undefined && (!Number.isInteger(test) || !verify[test-1] || staticOnly(verify[test-1]))))

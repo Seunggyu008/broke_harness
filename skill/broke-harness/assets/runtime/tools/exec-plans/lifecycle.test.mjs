@@ -223,6 +223,7 @@ test('proof is bound to the failing assertion, unchanged tests, passing logs and
   const f = await createFixture(t, contract);
   const run = 'tools/harness/run.mjs', start = 'tools/exec-plans/start-plan.mjs';
   const metrics = 'tools/harness/metrics.mjs';
+  await f.write(PLAN, '- Type: fix\n' + planText('approved', contract));
   const proofArgs = ['--plan', PLAN, '--reproduce'];
   f.ok(start, PLAN);
   assert.match(f.fail(run, ...proofArgs), /lacks expected evidence/);
@@ -242,6 +243,8 @@ test('proof is bound to the failing assertion, unchanged tests, passing logs and
   const report = JSON.parse(await f.read('.tmp/harness-report.json'));
   const complete = 'tools/exec-plans/complete-plan.mjs';
   const args = [PLAN, '--harness','.tmp/harness-report.json','--audit','.tmp/audit-result.json','--approve',report.changeFingerprint];
+  assert.deepEqual(report.workflow,{verification:'full',reproduce:true,audit:true,fixer:'separate',externalReview:true});
+  assert.match(f.fail(complete,PLAN,'--harness','.tmp/harness-report.json'),/requires --audit/);
   const audit = createAudit(report);
   const save = () => f.write('.tmp/audit-result.json', JSON.stringify(audit));
   await save();
@@ -270,7 +273,74 @@ test('proof is bound to the failing assertion, unchanged tests, passing logs and
   assert.equal(result.fixAttempts,0);
 });
 
-test('fix plans need proof or an approved alternative and risk is validated', async t => {
+test('light fix uses only approved checks and completes without an audit after owner approval', async t => {
+  const contract = {...CONTRACT, verify:['node check.mjs'], risk:{level:'light', reason:'Local label'}};
+  const f = await createFixture(t, contract);
+  await f.write(PLAN, '- Type: fix\n' + planText('approved',contract));
+  f.ok('tools/exec-plans/start-plan.mjs',PLAN);
+  await f.write('docs/behavior.md','Example value: 2');
+  f.fail('tools/harness/run.mjs','--plan',PLAN);
+  f.ok('tools/harness/metrics.mjs','--plan',PLAN,'--fix');
+  await f.implement();
+  f.ok('tools/harness/run.mjs','--plan',PLAN);
+  const report = JSON.parse(await f.read('.tmp/harness-report.json'));
+  assert.deepEqual(report.workflow,{verification:'focused',reproduce:false,audit:false,fixer:'implementer',externalReview:false});
+  assert.equal(report.verification.length,1);
+  const args = ['tools/exec-plans/complete-plan.mjs',PLAN,'--harness','.tmp/harness-report.json'];
+  assert.match(f.fail(...args),/Explicit owner/);
+  args.push('--approve',report.changeFingerprint);
+  await f.write('.tmp/audit-result.json',JSON.stringify({...createAudit(report),outcome:'blocked'}));
+  assert.match(f.fail(...args),/review exists/);
+  assert.match(f.fail(...args,'--audit','.tmp/audit-result.json'),/clean structured audit/);
+  await f.write('.tmp/audit-result.json',JSON.stringify({...createAudit(report),planPath:'other.md'}));
+  await f.write('example.mjs','export const value = 3;');
+  assert.match(f.fail(...args),/stale/);
+  await f.implement();
+  f.ok(...args,'--commit-message','fix/Update example label');
+  assert.equal(f.git('status','--porcelain').trim(),'');
+  const metrics = JSON.parse(f.ok('tools/harness/metrics.mjs'));
+  assert.equal(metrics.completed,1);
+  assert.equal(metrics.fixAttempts,1);
+  assert.equal(metrics.executions[0].audits,0);
+});
+
+test('light alternatives need current observations even without independent audit', async t => {
+  const f = await createFixture(t,{...CONTRACT,risk:{level:'light',reason:'Label'},
+    coverage:{'AC-1':{reason:'Hardware display',check:'Inspect label on the device'}}});
+  f.ok('tools/exec-plans/start-plan.mjs',PLAN);
+  await f.implement();
+  f.ok('tools/harness/run.mjs','--plan',PLAN);
+  const report = JSON.parse(await f.read('.tmp/harness-report.json'));
+  const args = ['tools/exec-plans/complete-plan.mjs',PLAN,'--harness','.tmp/harness-report.json','--approve',report.changeFingerprint];
+  assert.match(f.fail(...args),/manual observations/);
+  const observations = {harnessGeneratedAt:report.generatedAt,harnessChangeFingerprint:report.changeFingerprint,evidence:{'AC-1':'Label shows 2 on display'}};
+  await f.write('.tmp/observations.json',JSON.stringify({...observations,harnessChangeFingerprint:'stale'}));
+  assert.match(f.fail(...args),/manual observations/);
+  await f.write('.tmp/observations.json',JSON.stringify(observations));
+  f.ok(...args);
+});
+
+test('standard fixes and opt-in light audits reject omitted evidence and forged risk labels', async t => {
+  for (const risk of [{level:'standard',reason:'Shared display'}, {level:'light',reason:'Label',audit:true,externalReview:true}]) {
+    const contract = {...CONTRACT,risk};
+    const f = await createFixture(t,contract);
+    await f.write(PLAN,'- Type: fix\n' + planText('approved',contract));
+    f.ok('tools/exec-plans/start-plan.mjs',PLAN);
+    await f.implement();
+    f.ok('tools/harness/run.mjs','--plan',PLAN);
+    const report = JSON.parse(await f.read('.tmp/harness-report.json'));
+    assert.equal(report.workflow.audit,true);
+    assert.equal(report.workflow.externalReview,risk.level === 'light');
+    assert.equal(report.workflow.fixer,risk.level === 'light' ? 'implementer' : 'audit-findings');
+    const args = ['tools/exec-plans/complete-plan.mjs',PLAN,'--harness','.tmp/harness-report.json','--approve',report.changeFingerprint];
+    await f.write('.tmp/harness-report.json',JSON.stringify({...report,riskLevel:'light',workflow:{audit:false}}));
+    assert.match(f.fail(...args),/requires --audit/);
+    await f.write('.tmp/audit-result.json',JSON.stringify({...createAudit(report),riskEvidence:'Checked boundary value'}));
+    f.ok(...args,'--audit','.tmp/audit-result.json');
+  }
+});
+
+test('legacy and critical fixes require proof, standard accepts reviewed alternatives', async t => {
   const f = await createFixture(t);
   const start = 'tools/exec-plans/start-plan.mjs';
   const fix = c => f.write(PLAN, planText('approved', c).replace('# Execution Plan: Example', '# Example\n- Type: `fix`'));
@@ -279,8 +349,10 @@ test('fix plans need proof or an approved alternative and risk is validated', as
   const rule = { reason:'Hardware required', check:'Compare the recorded display before and after' };
   const c = { ...CONTRACT, regression:{'AC-1':rule}, risk:{level:'critical',reason:'Public display'} };
   await fix(c);
-  assert.match(f.fail(start,PLAN),/Critical risk/);
-  c.risk.check = 'Observe both display states';
+  assert.match(f.fail(start,PLAN),/automated regression proof/);
+  await fix({...c,regression:undefined});
+  assert.match(f.fail(start,PLAN),/automated regression proof/);
+  c.risk.level = 'standard';
   await fix(c);
   f.ok(start,PLAN);
   await f.implement();

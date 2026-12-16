@@ -1,67 +1,54 @@
-# Implement and independently audit an approved execution plan
+# Execute an approved plan
 
-Accept exactly `--plan docs/exec-plans/active/<file>.md`. Work in the current agent session chosen by the user. Read the root AGENT.md or AGENTS.md (case-insensitive), ARCHITECTURE.md, docs/exec-plans/README.md, the selected plan, and relevant project docs through docs/INDEX.md.
+Accept exactly `--plan docs/exec-plans/active/<file>.md`. Read the root AGENT.md or AGENTS.md, ARCHITECTURE.md, docs/exec-plans/README.md, the plan and relevant project docs through docs/INDEX.md. Follow the approved Harness Contract. Use the risk level and optional flags it specifies.
 
-## Start and implement
+| Risk | Verification | Corrections | Review |
+| --- | --- | --- | --- |
+| Light | Focused list | Implementer fixes directly | Independent audit and external review optional |
+| Standard | Full list | Implementer fixes failed checks, separate fixer handles audit findings | Fresh independent audit required, external review optional |
+| Critical | Full list | Separate fixer | Fresh independent audit and external review required |
+| Legacy without risk | Full list | Separate fixer | Retain independent audit and external review pause |
 
-Use the current session's delegation capability for audit and fixes. If the host cannot provide a fresh independent read-only audit agent or a separate fixer, report the blocker before starting or resuming work. Never substitute a self-audit or a nested agent CLI.
+`risk.audit: true` or `risk.externalReview: true` requires that review. Honor requests for additional review. For critical work require external review before completion. For legacy work the user can explicitly close the review step without seeking outside feedback. Require user approval for any change to the pinned contract, scope, risk or criteria.
 
-Require approved or in-progress status. Run `node tools/exec-plans/start-plan.mjs <plan-path>` before editing to validate scope and pin the baseline. Report a rejection without widening scope or discarding work. On resume, inspect and preserve valid existing changes, then run a new harness and audit before requesting completion.
+## Start or resume
 
-Restate the objective, allowedPaths, verification commands, and acceptance criteria. Follow .broke-harness/commands/implement-plan.md. Ask before dependent edits when the approved contract is ambiguous, conflicts with the project, or requires amendment. In OpenCode, broke-orchestrator delegates implementation, fixes and audits to the configured roles in broke-harness.config.json and runs the lifecycle helpers itself. In portable mode the current agent implements and runs the helpers, and delegates fixes and audits using the host's tools.
+Check host capabilities for the selected workflow. Light work can run in one portable session. Require fresh read-only delegation for independent audits and separate fixer delegation only where needed. If unavailable, stop at the affected step. Never substitute a self-audit or nested agent CLI. Default role budgets where supported are 150 implementation steps, 150 fix steps and 100 audit steps.
 
-The default step budgets are 150 for implementation, 150 for fixes, and 100 for audits. In portable mode, set these budgets when the host supports per-agent step limits.
+Require approved or in-progress status. Run `node tools/exec-plans/start-plan.mjs <plan-path>` before edits. Confirm the printed workflow, objective, allowedPaths, criteria, verification and alternative checks. Stop for a rejected baseline, conflicting instructions or scope changes. Preserve pending work. On resume inspect prior evidence and outstanding feedback, then refresh verification and applicable reviews before completion.
 
-Review coverage with the user when restating the plan. Identify each automation exception and collect evidence for its alternative check. A missing or invalid coverage mapping needs a plan amendment and approval. Include mapped tests and exception evidence in the external review summary.
+## Implement and verify
 
-## Risk and reproduction
+For each automated regression entry write only the listed tests first, then run `node tools/harness/run.mjs --plan <plan-path> --reproduce`. Confirm the intended failure before application edits. Reuse valid proof on resume. Never reset work to recover missing proof or edit the captured test. Stop for reconciliation if evidence is stale. Expected reproduction failures cost no fix attempts. Skip reproduction without automated entries.
 
-Read the approved risk and share the reason. Reapprove any change to that classification. Light work uses focused tests, standard work adds boundary analysis, and critical work requires the specified check and evidence. Preserve all ordered commands, fresh audits and user approvals for every level.
+Follow .broke-harness/commands/implement-plan.md. In portable mode implement directly. In OpenCode the orchestrator delegates application edits to the configured implement agent and runs lifecycle commands itself.
 
-For automated regression entries, first implement or delegate only the listed test files. Before application edits run `node tools/harness/run.mjs --plan <plan-path> --reproduce`. Inspect the failure for the intended defect. Expected failures here consume no fix attempts. Proceed only after success. On resume preserve current work and reuse matching proof. If proof is missing or stale after edits, stop for reconciliation without resetting any work. Collect observed evidence for each approved exception.
+Run `node tools/harness/run.mjs --plan <plan-path>` after implementation and every correction. Read .tmp/harness-report.json. Every approved command runs in order at every level. Stop on scope, baseline, proof or other blocking issues. For command failures use the correction route above.
 
-## Execution history
+On a pass inspect the mapped assertions and results and collect actual observations for alternative checks. For light plans without independent audit, only when manual checks exist, write .tmp/observations.json with harnessGeneratedAt and harnessChangeFingerprint from the current report and an evidence object mapping each manual coverage or regression AC ID to its observed result. Never fabricate evidence.
 
-Before a fix or on resume read `node tools/harness/metrics.mjs --plan <plan-path> --history`. Include previous attempts and results in the fixer handoff. Use a fresh fixer after two repetitions of the same failure. State the new diagnosis. Avoid secrets and raw logs in notes.
+When an audit is required or requested, delegate .broke-harness/commands/start-plan-audit.md to a fresh independent read-only agent after every pass. Include plan, current report and diff. Require a single structured JSON result. In portable mode save it to .tmp/audit-result.json with generatedAt, planPath, harnessGeneratedAt and harnessChangeFingerprint bound to this report. In OpenCode V2 wait for the background result and persist the exact auditJSON from .tmp/broke-audit-receipt.json for a clean audit. Stop on malformed or blocked results. Correct confirmed in-scope findings and repeat verification and any required audit. Continue only with a clean audit when auditing.
 
-OpenCode automatically records audits and fixer delegations. In the fix prompt include three individual lines beginning `Hypothesis: `, `Approach: `, and `Uncertainty: `, each with at most 400 characters of sanitized text.
+## Corrections and automatic metrics
 
-In portable sessions save each independent result, including fixable and blocked results, to .tmp/audit-result.json with the timestamps, plan and fingerprint specified below. Run `node tools/harness/metrics.mjs --plan <plan-path> --audit`. Before each fixer delegation write .tmp/fix-attempt.json with hypothesis, approach, uncertainty, boolean resumed and harnessGeneratedAt copied from report.generatedAt. Run `node tools/harness/metrics.mjs --plan <plan-path> --fix` once per report. Delegate only after the helper accepts the attempt. Report missing telemetry and keep count independently. Never extend the budget without recorded evidence.
+Count inline and delegated fixes for failed checks and independent audit findings together. There are five standard fix attempts and up to three extensions according to policy.maxCombinedFixAttempts. Reserve once per report before correcting. Portable sessions run `node tools/harness/metrics.mjs --plan <plan-path> --fix`. OpenCode reserves at delegation. The helper records the attempt and reads relevant audit evidence automatically. Use the implementer for light work and standard verification failures. Delegate other corrections to the configured fixer. Stop on denied reservations. Always verify the last attempt.
 
-## Verify, audit and fix
+Extensions require changed work and fewer failed checks, newly passing verification, fewer findings without additional must-fix findings, or a fresh diagnosis supported by changed evidence. Stop on recurring regressions or two stalled fixes without new evidence. For a new diagnosis use a fresh context. Optional .tmp/fix-attempt.json fields are hypothesis, approach, uncertainty, diagnosisEvidence, boolean resumed and harnessGeneratedAt. OpenCode accepts the four notes as named prompt lines. Keep notes sanitized, single-line and at most 400 characters each.
 
-Count verification failures and confirmed audit fixes together, including resumed tasks. The plan has five standard fix attempts. Read policy.maxCombinedFixAttempts in broke-harness.config.json for the hard limit (5 through 8, default 8). Audits do not spend attempts. Always rerun verification and a fresh independent audit on a pass, even after the final fix. If another fix is denied, stop and report the remaining issues and attempt history.
+Execution metrics are automatic. No routine history lookups, wait tracking or notes are required. Use `node tools/harness/metrics.mjs --plan <plan-path> --history` for diagnosis or a handoff if needed.
 
-Each additional attempt needs changed work and progress since the immediately preceding fix. Look for fewer failed commands with no new failures, a transition from failed verification to a passing report with actionable audit findings, or fewer findings without more must-fix findings. Stop if a previously cleared failure set returns. After two unsuccessful fixes of the same issue, stop unless a fresh fixer has a new diagnosis supported by changed verification diagnostics or audit explanations.
+## External review
 
-For a new root cause behind the same failing commands or finding IDs, use a fresh fixer and a new hypothesis. Cite the new diagnostic evidence in the optional single-line diagnosisEvidence field (OpenCode prompt line `DiagnosisEvidence: ...`, at most 400 sanitized characters). Check that the changed output actually supports the diagnosis. A timestamp, a rephrased hypothesis or a different diff alone is insufficient.
+When optional and unrequested, go directly to completion approval. Otherwise share the scoped diff, checks, evidence, audit if any and remaining risks. Leave the plan in progress and wait for the user to close external review. The user contacts the reviewer.
 
-1. Run `node tools/harness/run.mjs --plan <plan-path>`. Read .tmp/harness-report.json after each run. Stop for scope, baseline, contract or other blocking failures. If only verification commands failed, send the exact failures and relevant logs to the fixer for a minimal in-scope correction, then rerun the full harness.
-2. After every passing harness, delegate the audit contract in .broke-harness/commands/start-plan-audit.md, the plan path, and the current report and diff paths to a fresh independent read-only auditor. Use a new task with no prior task ID. In OpenCode V2 the audit runs in the background; wait for its `<background-result>` and read `.tmp/broke-audit-receipt.json` before continuing. Require exactly one structured JSON result with the audit contract's finding, feedback and criterion evidence fields. A malformed or blocked audit stops the workflow.
-3. For a fixable audit, send only confirmed, in-scope findings to the fixer. Run the full harness again after edits and delegate another fresh audit against the new report. Use a fresh fixer for the first attempt. Resume a fixer only for a localized follow-up when the approach and evidence still hold. Start a fresh fixer when the approach changes, a finding challenges a boundary or contract, prior assumptions are disproved, or the same failure persists after two attempts.
-4. Continue only with a clean audit, empty finding arrays and exactly one verified evidence record per harness criterion. Record limits on optional observations under acceptableRisk. A required alternative check needs actual evidence. Persist the result as .tmp/audit-result.json with generatedAt (current ISO-8601 time at or after the harness), planPath, harnessGeneratedAt and harnessChangeFingerprint bound to the current report. In OpenCode V2, the adapter validates and writes `.tmp/broke-audit-receipt.json` when the completed background result arrives; persist its `auditJSON` value exactly to `.tmp/audit-result.json`. Never fabricate independent evidence.
+For pasted feedback, assess each point and proposed correction against current evidence before any edit. Use the independent auditor when auditing, otherwise the light implementer assesses it. A disputed, unverified or out-of-scope point pauses the entire batch for user direction. Reassess revised feedback. A scope expansion requires amendment and approval. Route confirmed audit findings through the same budget and verification loop. On unaudited light work handle confirmed user feedback as an implementation revision, then rerun verification. Reopen applicable review after changes. Keep unresolved feedback open across resumes.
 
-Before pausing for external review or completion approval run `node tools/harness/metrics.mjs --plan <plan-path> --waiting`. On the user's reply run the same command with `--returned`. If the host supplies a reliable cumulative token count for this execution, record it with `--tokens <total>`. Omit estimates. These metrics never authorize a workflow transition.
+## Completion
 
-## Pause for the user's external review
-
-After a clean internal audit, leave the plan in progress. Give the user the plan path, changed files, ordered verification results, evidence for each acceptance criterion, fixes and whether each fixer was fresh or resumed, remaining risks, and paths to the harness report, scoped diff and audit. Ask them to share any external feedback or confirm that review is resolved for these changes. End the turn and wait for their response before requesting completion approval. The user chooses and contacts the external reviewer. They may explicitly say they are ready to proceed without requesting an external review.
-
-Accept pasted feedback throughout the in-progress plan, including while awaiting completion approval. Rerun the harness when the report is missing or stale. Forward the full batch verbatim, with the current plan, passing harness report and scoped diff, to a fresh independent read-only auditor. If the user sent feedback directly to the auditor, use its current independent assessment when the host can return it to this session. In OpenCode, use the configured audit task so the policy can validate its result. Require one evidence-backed assessment per supplied point, covering the claimed issue and any proposed correction, before acting on findings.
-
-- When every point and proposed correction is confirmed and in scope, report the assessment and delegate any actionable findings to the fixer. After edits, rerun verification and a fresh internal audit, then return to external review with the new evidence. If there are no actionable findings, wait for the user to close review.
-- If any point is unsupported, unverified or out of scope, or its proposed correction needs review, pause the whole batch. Give the user every assessment, its evidence and the questions or disagreements to take back to the reviewer. End the turn and wait for revised feedback or explicit direction. Audit any revised batch or owner-authorized subset before making edits. Any expansion of scope requires a plan amendment and re-approval.
-
-Keep track of open points across review rounds and resumes. Resolve them through independent reassessment or explicit user direction to set them aside. If review history is unavailable on resume, ask the user where the review left off. Wait for the user to confirm resolution and for a clean internal audit before moving on. Any implementation change reopens external review for the new diff.
-
-## Request completion approval
-
-After the user closes external review on the current changes, check the freshness of the harness and audit evidence. Refresh it if needed. Report the clean audit and disposition of the feedback. Ask whether to run the completion gate, mark the plan done, archive it, and commit with a concise message describing the implementation. End the turn. The user's review confirmation is separate from completion approval.
-
-Any unambiguous approval in a later user message authorizes completion and the local commit. Recheck that both artifacts are fresh, match the current plan and changes, and reflect the latest audit. If evidence has aged, refresh verification and the independent audit before asking again. If the diff changes or new feedback arrives, reopen external review before requesting completion approval. A declined approval leaves the plan in progress.
+Share changed paths, criterion evidence, risks and any feedback resolution. Ask for explicit approval to run the gate, mark done, archive and commit with a proposed descriptive message. Wait for a later unambiguous reply. Review closure alone is insufficient. A decline leaves the plan active. Refresh stale verification and applicable audits before asking again. Changed work or new feedback requires reassessment.
 
 ```text
-node tools/exec-plans/complete-plan.mjs <plan-path> --harness .tmp/harness-report.json --audit .tmp/audit-result.json --approve <report.changeFingerprint> --commit-message "<implementation summary>"
+node tools/exec-plans/complete-plan.mjs <plan-path> --harness .tmp/harness-report.json [--audit .tmp/audit-result.json] --approve <report.changeFingerprint> --commit-message "<implementation summary>"
 ```
 
-The helper validates both artifacts before archival and stages and commits only the approved changes and archival. Honor an explicit archive-only request by omitting --commit-message. If the gate fails, leave the plan active. If Git fails after archival, report the archive and failure, preserve the files/index, and finish the scoped commit after resolving the cause without rerunning archival. Report the archive path, commit hash and message on success.
+Include the audit argument whenever audited. Omit it only for unaudited light work. Omit --commit-message only for an explicit archive-only request. A gate failure leaves the plan active. If Git fails after archival, preserve files and staging and finish the scoped commit after resolving the cause without rerunning archival. Report archive path, commit hash and message. Never push.

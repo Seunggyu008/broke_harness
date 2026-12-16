@@ -15,6 +15,7 @@ import {
 } from "../harness/run.mjs";
 import { checkPlanState, writePlanState } from "./plan-state.mjs";
 
+import { workflow } from '../harness/proof.mjs';
 import { record } from '../harness/execution.mjs';
 
 const EXECUTABLE_STATUSES = new Set(["approved", "in-progress"]);
@@ -49,6 +50,7 @@ async function main() {
   validateContract(contract, relativePath);
   const criteria = parseAcceptanceCriteria(planText);
   validateCoverage(contract, criteria);
+  console.log('Approved workflow:', JSON.stringify(workflow(contract)));
   const changedFiles = (await getChangedFiles(repoRoot)).filter((file) => file !== relativePath);
   const forbidden = currentStatus === "approved"
     ? changedFiles
@@ -67,7 +69,7 @@ async function main() {
       console.log(`Adopted a start record for older in-progress plan ${relativePath} after pending-path validation.`);
     }
     await record(repoRoot, state, { kind: 'resumed' });
-    console.log(`Plan resumed: ${relativePath}; ${changedFiles.length} scoped pending files. Rerun the harness and a fresh audit before completion.`);
+    console.log(`Plan resumed: ${relativePath}; ${changedFiles.length} scoped pending files. Rerun verification and any required audit before completion.`);
     return;
   }
 
