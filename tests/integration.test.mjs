@@ -326,6 +326,11 @@ test('actual OpenCode plugin hook denies audit writes/shell/MCP/delegation and e
   f.fail('tools/harness/run.mjs','--plan',PLAN);
   const fix = {subagent_type:config.roles.fix.agent, prompt:'Hypothesis: Invalid syntax\nApproach: Restore assignment\nUncertainty: Runtime value'};
   await invoke('bash',{command:'node tools/harness/run.mjs --plan '+PLAN+' --reproduce'});
+  const retry = 'node tools/harness/run.mjs --plan '+PLAN+' --retry';
+  await invoke('bash',{command:retry});
+  await invoke('shell',{command:retry+' --affected 1,3'});
+  await assert.rejects(invoke('bash',{command:retry+' --affected 0'}));
+  await assert.rejects(invoke('bash',{command:retry+' --affected 1 --base HEAD'}));
   await invoke('shell',{command:'node tools/harness/metrics.mjs --plan '+PLAN+' --history'});
   await assert.rejects(invoke('shell',{command:'node tools/harness/metrics.mjs --plan '+PLAN+' --fix'}),/canonical/);
   await invoke('task',fix);

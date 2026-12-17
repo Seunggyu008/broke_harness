@@ -5,6 +5,7 @@ import { readFileSync, lstatSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { spawn } from "node:child_process";
+import { isDeepStrictEqual } from "node:util";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -107,23 +108,30 @@ async function main() {
       );
     }
 
-    const verificationResults = [];
-    if (issues.length === 0) {
-      for (const command of contract.verify) {
-        verificationResults.push(
-          await runVerification(
-            command,
-            verificationResults.length + 1,
-            diagnosticDir,
-          ),
-        );
+    const worktreeChanged = async () =>
+      await computeChangeFingerprint(repoRoot, await getChangedFiles(repoRoot, options.base)) !== changeFingerprint ||
+      await getHeadRevision(repoRoot) !== headRevision;
+    let verificationResults;
+    const verificationStart = Date.now();
+    let retry;
+    if (!issues.length && options.retry) {
+      if (!state || planStatus !== 'in-progress') throw new Error('--retry requires a started plan');
+      const previous = JSON.parse(await readFile(await assertSafeRepoPath(repoRoot, REPORT_JSON_PATH), 'utf8'));
+      const selected = retrySelection(previous, state, contract, options.affected);
+      if (selected.size < contract.verify.length) {
+        const focused = await runChecks(contract, path.join(diagnosticDir, 'retry'), selected);
+        if (focused.some(v => v.status === FAIL)) verificationResults = focused;
+        else if (await worktreeChanged()) issues.push('Retry changed the worktree or HEAD. Reconcile changes before full verification.');
+        else retry = focused.filter(v => v.status !== 'SKIP');
       }
     }
+    verificationResults ??= issues.length ? [] : await runChecks(contract, diagnosticDir);
+    const verificationWallMs = Date.now() - verificationStart;
 
     const failedVerification = verificationResults.filter(
       (result) => result.status === FAIL,
     );
-    if (await computeChangeFingerprint(repoRoot, await getChangedFiles(repoRoot, options.base)) !== changeFingerprint || await getHeadRevision(repoRoot) !== headRevision) {
+    if (await worktreeChanged()) {
       issues.push("Verification changed the worktree or HEAD; rerun after reconciling generated changes.");
     }
     let proof;
@@ -156,6 +164,8 @@ async function main() {
       docsChanged,
       contractSync,
       issues,
+      verificationWallMs,
+      retry,
       verification: verificationResults,
     };
 
@@ -193,6 +203,13 @@ function parseArgs(argv) {
 
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
+    if (arg === '--retry') { options.retry = true; continue; }
+    if (arg === '--affected') {
+      const list = requireValue(arg, argv[++index]);
+      if (!/^[1-9]\d*(,[1-9]\d*)*$/.test(list)) throw new Error('--affected expects comma-separated check numbers');
+      options.affected = list.split(',').map(Number);
+      continue;
+    }
     if (arg === '--reproduce') { options.reproduce = true; continue; }
     if (arg === "--ci") {
       options.ci = true;
@@ -218,6 +235,9 @@ function parseArgs(argv) {
     throw new Error(`Unknown argument: ${arg}`);
   }
 
+  if (options.affected && !options.retry) throw new Error('--affected requires --retry');
+  if (options.retry && (!options.plan || options.base || options.ci || options.reproduce))
+    throw new Error('--retry requires --plan and local verification only');
   if (options.reproduce && (options.base || !options.plan)) throw new Error('--reproduce requires --plan and local execution');
   if (options.ci && !options.base && !options.help) {
     throw new Error("--ci requires --base <git-ref>; CI validation cannot complete a local plan.");
@@ -238,6 +258,8 @@ function printUsage() {
 
 Options:
   --plan <path>  Explicit path to the execution plan.
+  --retry        Recheck failures first, then run all checks on success.
+  --affected 1,3 Include additional one-based checks in the retry.
   --reproduce    Capture the approved pre-fix failure before implementation.
   --base <ref>   Compare against a base Git ref instead of local worktree changes.
   --ci           Validate an active executable or archived done plan against --base.
@@ -365,6 +387,18 @@ export function validateContract(contract, planPath) {
     if (pattern.startsWith('/') || /[\x00-\x1f:]/.test(pattern) || normalizePath(pattern).split('/').some(p => !p || p === '..' || p === '.')) throw new Error('Harness Contract contains an unsafe allowedPaths pattern.');
   }
 
+  if (contract.parallelGroups !== undefined) {
+    if (!Array.isArray(contract.parallelGroups)) throw new Error('parallelGroups must be an array');
+    const used = new Set();
+    for (const group of contract.parallelGroups) {
+      if (!Array.isArray(group) || group.length < 2 || group.length > 4 ||
+          group.some((id, i) => !Number.isInteger(id) || id < 1 || id > contract.verify.length ||
+            id !== group[0] + i || used.has(id))) {
+        throw new Error('parallelGroups requires disjoint groups of 2–4 consecutive one-based verify indices');
+      }
+      for (const id of group) used.add(id);
+    }
+  }
   for (const command of contract.verify) {
     if (typeof command !== "string" || command.trim() === "") {
       throw new Error(`Harness Contract in ${planPath} has an invalid verify command.`);
@@ -505,6 +539,42 @@ function escapeRegex(value) {
 
 function isMarkdownFile(filePath) {
   return filePath.endsWith(".md");
+}
+
+function retrySelection(previous, state, contract, affected = []) {
+  if (previous.status !== FAIL || previous.ci || previous.baseRef || previous.issues?.length !== 0 ||
+      previous.executionId !== state.executionId || previous.planPath !== state.planPath ||
+      previous.headRevision !== state.headRevision || !isDeepStrictEqual(previous.harnessContract, contract) ||
+      !Array.isArray(previous.verification) || previous.verification.length !== contract.verify.length ||
+      previous.verification.some((v, i) => v?.command !== contract.verify[i] || ![PASS, FAIL, 'SKIP'].includes(v.status))) {
+    throw new Error('--retry requires a failed local verification for this execution. Run full verification.');
+  }
+  const selected = new Set(previous.verification.flatMap((v, i) => v.status === FAIL ? [i + 1] : []));
+  if (!selected.size) throw new Error('No failed commands to retry');
+  for (const id of affected) {
+    if (id > contract.verify.length) throw new Error('--affected check outside verify list');
+    selected.add(id);
+  }
+  return selected;
+}
+
+export async function runChecks(contract, dir, selected, run = runVerification) {
+  const groups = new Map(contract.parallelGroups?.map(group => [group[0], group]));
+  const results = [];
+  for (let id = 1; id <= contract.verify.length;) {
+    const batch = groups.get(id) ?? [id];
+    const settled = await Promise.allSettled(batch.map(async index => {
+      const command = contract.verify[index - 1];
+      if (selected && !selected.has(index)) return { command, status: 'SKIP', durationMs: 0 };
+      return run(command, index, dir);
+    }));
+    for (const result of settled) {
+      if (result.status === 'rejected') throw result.reason;
+      results.push(result.value);
+    }
+    id += batch.length;
+  }
+  return results;
 }
 
 export async function runVerification(command, index, diagnosticDir) {
@@ -696,6 +766,10 @@ function formatMarkdown(report) {
     lines.push("- Skipped");
   } else {
     for (const result of report.verification) {
+      if (result.status === 'SKIP') {
+        lines.push(`- SKIP: \`${result.command}\` (outside retry)`);
+        continue;
+      }
       lines.push(
         `- ${result.status}: \`${result.command}\` (${formatDuration(result.durationMs)})`,
       );

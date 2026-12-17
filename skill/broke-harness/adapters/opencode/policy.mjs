@@ -151,7 +151,8 @@ export async function authorize({ root, config, role, tool, args }) {
     if (command === 'node tools/exec-plans/commit.mjs --inspect') return;
     const commit = command.match(/^node tools\/exec-plans\/commit\.mjs --message "([^"]+)"$/);
     if (commit && isPlanCommitSubject(commit[1])) return;
-    if (new RegExp(`^node tools/exec-plans/start-plan\\.mjs ${planPattern}$`).test(command) || new RegExp(`^node tools/harness/run\\.mjs --plan ${planPattern}(?: --reproduce)?$`).test(command)) return;
+    if (new RegExp(`^node tools/exec-plans/start-plan\\.mjs ${planPattern}$`).test(command) ||
+        new RegExp(`^node tools/harness/run\\.mjs --plan ${planPattern}(?: --reproduce| --retry(?: --affected [1-9][0-9]*(?:,[1-9][0-9]*)*)?)?$`).test(command)) return;
     if (command === 'node tools/harness/metrics.mjs' || new RegExp(`^node tools/harness/metrics\\.mjs --plan ${planPattern}(?: --history| --waiting| --returned| --tokens [0-9]{1,12})?$`).test(command)) return;
     const completion = command.match(new RegExp(`^node tools/exec-plans/complete-plan\\.mjs (${planPattern}) --harness \\.tmp/harness-report\\.json( --audit \\.tmp/audit-result\\.json)? --approve (sha256:[a-f0-9]{64})(?: --commit-message "[\\p{L}\\p{N}][\\p{L}\\p{N} .,():/_-]{0,119}")?$`, 'u'));
     if (completion) {

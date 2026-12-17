@@ -10,7 +10,11 @@ Use /write-plan to draft scope, ordered checks, coverage, risk and any regressio
 | Standard | Full | When reproducible | Required | Implementer for failed checks, fixer for audit findings | Optional |
 | Critical | Full | Required for fixes | Required | Separate fixer | Required |
 
-Choose the verification list during planning. Every run executes all approved commands in order. Set `risk.audit` or `risk.externalReview` to true to opt in to extra review. Plans without a risk field keep the previous audit, fixer, external review pause and regression requirements. Every plan still needs approval before implementation, a clean committed baseline, scope checks, behavioral coverage and explicit completion approval.
+Choose the verification list during planning. Every pass requires all approved commands, serial by default. Set `risk.audit` or `risk.externalReview` to true to opt in to extra review. Plans without a risk field keep the previous audit, fixer, external review pause and regression requirements. Every plan still needs approval before implementation, a clean committed baseline, scope checks, behavioral coverage and explicit completion approval.
+
+For independent commands, add `"parallelGroups":[[1,2],[4,5]]` to the Harness Contract. This example runs checks 1 and 2 together, waits for both, runs 3 alone, then runs 4 and 5 together. Use disjoint groups of 2–4 consecutive one-based `verify` indices. Avoid shared writable outputs, ports or databases. Results retain plan order.
+
+After a local verification failure, use `node tools/harness/run.mjs --plan <path> --retry` to recheck failures first. Add `--affected 1,3` for other affected checks or prerequisites. Use a normal run when dependencies are unclear. If the subset fails, omitted commands show SKIP. If it passes, all commands run again with fresh logs before audit or completion. Selecting every check runs the list once. Use retries when another failure would waste significant time. A successful subset costs an extra run of those checks.
 
 Run --reproduce before application edits for every automated regression entry. Use the same approved commands after corrections. The combined budget allows five attempts and up to three extensions with progress. Review disputed feedback with the user before edits. After all applicable reviews, request explicit approval for archival and a scoped commit with a proposed message. Refresh stale evidence and reopen applicable review after edits.
 

@@ -39,6 +39,8 @@ export function verificationEvent(report) {
   return {
     kind: 'verification', status: report.status, generatedAt: report.generatedAt,
     fingerprint: report.changeFingerprint, issueCount: report.issues.length,
+    wallMs: report.verificationWallMs,
+    retryMs: report.retry?.reduce((total, result) => total + result.durationMs, 0),
     commands: report.verification.map(({ status, durationMs, exitCode, stdoutPath, stderrPath }, i) =>
       ({ test: i + 1, status, durationMs, exitCode, stdoutPath, stderrPath })),
   };
@@ -128,7 +130,8 @@ export function summarize(events) {
     verifiedAfterFix: attempts.filter(a => a.result === 'PASS').length,
     verifications: runs.length, firstPass: runs.length ? runs[0].status === 'PASS' : null,
     failedRuns: runs.filter(r => r.status === 'FAIL').length,
-    verificationMs: runs.flatMap(r => r.commands).reduce((n,c) => n + c.durationMs, 0),
+    verificationMs: runs.reduce((n,r) => n + (r.retryMs ?? 0) + r.commands.reduce((s,c) => s + c.durationMs, 0), 0),
+    verificationWallMs: runs.reduce((n,r) => n + (r.wallMs ?? r.commands.reduce((s,c) => s + c.durationMs, 0)), 0),
     reproductions: events.filter(e => e.kind === 'reproduce').length,
     audits: audits.length, findings: audits.reduce((n,a) => n + a.findings.length, 0),
     feedbackPoints: audits.reduce((n,a) => n + a.feedbackPoints, 0),
@@ -171,6 +174,7 @@ export async function metrics(root, plan) {
     repeatedFailures: sum('repeatedFailures'), reproductions: sum('reproductions'), resumes: sum('resumes'),
     firstPassRate: measured.length ? measured.filter(e => e.firstPass).length / measured.length : null,
     verificationMs: sum('verificationMs'), fixAttempts: sum('fixAttempts'), findings: sum('findings'),
+    verificationWallMs: sum('verificationWallMs'),
     confirmedPoints: sum('confirmedPoints'), executions,
   };
 }

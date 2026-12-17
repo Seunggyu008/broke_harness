@@ -1,5 +1,7 @@
 # Write a bounded draft execution plan for user approval
 
+Group consecutive independent checks in the Harness Contract when safe, e.g. `"parallelGroups":[[1,2],[4,5,6]]` for one-based verify indices. Each group contains 2–4 checks and cannot overlap another. Keep checks serial if they share writable files, ports, databases or prerequisites, or if independence is uncertain. Explain the grouping for approval.
+
 Read root AGENT.md or AGENTS.md (case-insensitive), ARCHITECTURE.md, docs/INDEX.md when present, and docs/exec-plans/TEMPLATE.md. Inspect the relevant code and every active plan before authoring.
 
 Create one draft plan in docs/exec-plans/active/YYYY-MM-DD-title.md. Derive scope, documentation changes, commands, and criteria from this project. When the request or project defines a concrete maintainability requirement for the change, record it as a verifiable acceptance criterion. Record overlaps with active plans; ask the user about material conflicts before choosing an ordering. allowedPaths is the sole edit scope and verify is the sole required command list. Do not invent existing files, available commands, or passing checks.

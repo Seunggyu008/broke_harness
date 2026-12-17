@@ -9,8 +9,27 @@ import {
   matchesGlob,
   parseAcceptanceCriteria,
   runVerification,
+  runChecks,
+  validateContract,
   validateCoverage,
 } from "./run.mjs";
+
+test("parallel groups overlap only approved neighbors and retain result order", async () => {
+  const contract = { allowedPaths: ['src/**'], requiresDocs: false, verify: ['a','b','c','d','e'], parallelGroups: [[2,3]] };
+  validateContract(contract, 'plan');
+  for (const parallelGroups of [null, [1], [[1]], [[1,3]], [[0,1]], [[4,5,6]], [[1,2],[2,3]], [[1,2,3,4,5]]]) {
+    assert.throws(() => validateContract({...contract, parallelGroups}, 'plan'), /parallelGroups/);
+  }
+  const events = [];
+  const results = await runChecks(contract, '.', undefined, async command => {
+    events.push(command);
+    if (command === 'b') await Promise.resolve();
+    events.push(command.toUpperCase());
+    return command;
+  });
+  assert.equal(events.join(''), 'aAbcCBdDeE');
+  assert.deepEqual(results, contract.verify);
+});
 
 test("coverage maps every criterion to a behavioral command or a justified alternative", () => {
   const criteria = [{id: "AC-1"}, {id: "AC-2"}];

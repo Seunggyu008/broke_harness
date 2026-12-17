@@ -23,7 +23,9 @@ For each automated regression entry write only the listed tests first, then run 
 
 Follow .broke-harness/commands/implement-plan.md. In portable mode implement directly. In OpenCode the orchestrator delegates application edits to the configured implement agent and runs lifecycle commands itself.
 
-Run `node tools/harness/run.mjs --plan <plan-path>` after implementation and every correction. Read .tmp/harness-report.json. Every approved command runs in order at every level. Stop on scope, baseline, proof or other blocking issues. For command failures use the correction route above.
+Run `node tools/harness/run.mjs --plan <plan-path>` after implementation and every correction. Read .tmp/harness-report.json. Stop on scope, baseline, proof or other blocking issues. For command failures use the correction route above.
+
+After correcting a failed check, append `--retry` when the failed checks can run independently and are cheaper than the full list. Add `--affected 1,3` with the one-based verify indices of other checks affected by the fix, including any prerequisites. Use normal full verification for audit fixes, missing or mismatched reports, or uncertain dependencies. A failed retry marks omitted checks SKIP and consumes the usual correction budget on the next fix. A successful subset automatically triggers full verification. Only a full PASS allows audit or completion.
 
 On a pass inspect the mapped assertions and results and collect actual observations for alternative checks. For light plans without independent audit, only when manual checks exist, write .tmp/observations.json with harnessGeneratedAt and harnessChangeFingerprint from the current report and an evidence object mapping each manual coverage or regression AC ID to its observed result. Never fabricate evidence.
 

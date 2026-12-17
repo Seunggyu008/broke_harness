@@ -339,6 +339,46 @@ test('completion requires a current clean audit and explicit approval', async t 
   assert.equal(f.git('diff','--cached','--name-only'),'');
 });
 
+test('incremental verification skips unrelated checks on failure and requires a full pass after repair', async t => {
+  const f = await folder(t);
+  const p = await preview(f.root, blueprint);
+  await apply(f.root, p.approval, blueprint);
+  f.git('init','-q');
+  f.commit();
+  const check = 'node --check src/main.mjs';
+  const other = `node --input-type=module -e "import { tasks } from './src/main.mjs'; if (tasks.includes('broken')) process.exit(1)"`;
+  const custom = {...contract, verify: [check, contract.verify[0], other], parallelGroups: [[1,2]], coverage: {'AC-1':{test:2}}};
+  await f.write(PLAN, plan.replace(JSON.stringify(contract), JSON.stringify(custom)));
+  f.ok('tools/exec-plans/start-plan.mjs', PLAN);
+  await f.write('docs/STORAGE.md','# Updated storage\n');
+  await f.write('src/main.mjs','export const tasks = []; // empty\n');
+  const args = ['tools/harness/run.mjs','--plan',PLAN];
+  const report = async () => JSON.parse(await f.read('.tmp/harness-report.json'));
+  assert.equal(f.run(...args).status, 1);
+  assert.deepEqual((await report()).verification.map(v => v.status), ['PASS','FAIL','PASS']);
+  assert.match(f.run(...args,'--retry','--affected','4').stderr, /outside verify/);
+  assert.equal(f.run(...args,'--retry','--affected','1').status, 1);
+  const partial = await report();
+  assert.deepEqual(partial.verification.map(v => v.status), ['PASS','FAIL','SKIP']);
+  assert.equal(partial.status, 'FAIL');
+  await f.write('src/main.mjs','export const tasks = ["broken"];\n');
+  assert.equal(f.run(...args,'--retry').status, 1);
+  const regression = await report();
+  assert.deepEqual(regression.retry.map(v => v.status), ['PASS']);
+  assert.deepEqual(regression.verification.map(v => v.status), ['PASS','PASS','FAIL']);
+  assert.equal(regression.status, 'FAIL');
+  await f.write('src/main.mjs','export const tasks = ["fixed"];\n');
+  f.ok(...args,'--retry');
+  const full = await report();
+  assert.deepEqual(full.retry.map(v => v.command), [other]);
+  assert.deepEqual(full.verification.map(v => v.status), ['PASS','PASS','PASS']);
+  assert.notEqual(full.retry[0].stdoutPath, full.verification[2].stdoutPath);
+  const metrics = JSON.parse(f.ok('tools/harness/metrics.mjs').stdout);
+  assert.ok(metrics.verificationWallMs > 0);
+  assert.equal(metrics.executions[0].failedRuns, 3);
+  assert.match(f.run(...args,'--retry').stderr, /failed local verification/);
+});
+
 async function readyToComplete(t, runtime, trackedPlan = false, stagedPlan = false) {
   const f = await folder(t);
   const config = {...blueprint, runtime};
