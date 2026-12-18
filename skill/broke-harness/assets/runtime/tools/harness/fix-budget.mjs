@@ -3,9 +3,6 @@ import { createHash } from 'node:crypto';
 import { assertSafeRepoPath } from './change-state.mjs';
 import { history, record } from './execution.mjs';
 
-const standard = 5;
-const maximum = 8;
-
 // Compare the evidence that prompted each delegation. Never copy diagnostic output into history.
 function snapshot(report, audit) {
   if (report.status === 'PASS' && audit?.outcome === 'fixable' && audit.findings.length > 0 &&
@@ -23,9 +20,7 @@ function snapshot(report, audit) {
 
 const signature = s => JSON.stringify(s?.failed ?? s?.findings);
 
-export function checkBudget(fixes, event, current, limit = maximum, used = fixes.length) {
-  if (!Number.isInteger(limit) || limit < standard || limit > maximum) throw new Error('Invalid fix limit, expected 5 through 8');
-  if (used >= limit) throw new Error(`All ${limit} combined fix attempts exhausted; owner direction required`);
+export function checkFix(fixes, event, current, used = fixes.length) {
   if (fixes.some(f => f.verificationId === event.verificationId)) throw new Error('Already recorded a fix for this verification. Rerun the harness.');
   const last = fixes.at(-1);
   const before = last?.baseline;
@@ -34,23 +29,12 @@ export function checkBudget(fixes, event, current, limit = maximum, used = fixes
   const recurring = !repeated && fixes.some(f => signature(f.baseline) === signature(current));
   if (recurring) throw new Error('Recurring regression. Stop and report the returning failures or findings.');
   if (stalled && event.resumed) throw new Error('Repeated failure after two attempts. Use a fresh fixer with new evidence.');
-  let reason;
-  if (before && last.fingerprint !== event.fingerprint) {
-    if (before.failed && current.findings) reason = 'verification passed';
-    else if (current.failed && current.failed.length < before.failed?.length &&
-        current.failed.every(id => before.failed.includes(id))) reason = 'fewer failed commands';
-    else if (current.findings && current.findings.length < before.findings?.length &&
-        current.mustFix <= before.mustFix) reason = 'fewer audit findings';
-    else if (repeated && before.digest && current.digest && current.digest !== before.digest &&
-        (!current.findings || current.mustFix <= before.mustFix) && !event.resumed &&
-        event.diagnosisEvidence && !fixes.some(f => f.hypothesis === event.hypothesis ||
-          f.diagnosisEvidence === event.diagnosisEvidence || f.baseline?.digest === current.digest))
-      reason = 'new diagnosis with changed ' + current.kind + ' evidence';
-  }
-  if (stalled && !reason) throw new Error('Repeated failure after two attempts without new evidence. Stop and report it.');
-  if (used >= standard) {
-    if (fixes.length !== used || !reason) throw new Error('Additional fix requires measurable progress since the last attempt.');
-    event.extensionReason = reason;
+  if (stalled) {
+    const newEvidence = last.fingerprint !== event.fingerprint && before.digest && current.digest &&
+      current.digest !== before.digest && (!current.findings || current.mustFix <= before.mustFix) &&
+      event.diagnosisEvidence && !fixes.some(f => f.hypothesis === event.hypothesis ||
+        f.diagnosisEvidence === event.diagnosisEvidence || f.baseline?.digest === current.digest);
+    if (!newEvidence) throw new Error('Repeated failure after two attempts without new evidence. Stop and report it.');
   }
   event.attempt = used + 1;
   event.baseline = current;
@@ -74,7 +58,7 @@ export async function fixStatus(root, state, report, events) {
   return { fixes, audit, reserved, used };
 }
 
-export async function reserveFix(root, state, report, event, policy) {
+export async function reserveFix(root, state, report, event) {
   if (!report.verificationId || report.executionId !== state.executionId || report.ci || report.baseRef || report.issues.length || report.scope.hasDivergence)
     throw new Error('Fix requires current local verification without blocking issues');
   const lockPath = await assertSafeRepoPath(root, '.tmp/broke-fix.lock');
@@ -84,10 +68,10 @@ export async function reserveFix(root, state, report, event, policy) {
     const { fixes, audit, reserved, used } = await fixStatus(root, state, report);
     const { planPath, headRevision: head, executionId } = state;
     if (reserved) throw new Error('Already recorded a fix for this verification. Rerun the harness.');
-    checkBudget(fixes, event, snapshot(report, audit), policy?.maxCombinedFixAttempts, used);
+    checkFix(fixes, event, snapshot(report, audit), used);
     await writeFile(file, JSON.stringify({ planPath, head, executionId, attempts: event.attempt, verificationId: report.verificationId }));
     await record(root, state, event);
-    return { attempt: event.attempt, extensionReason: event.extensionReason };
+    return { attempt: event.attempt };
   } finally {
     await lock.close();
     await unlink(lockPath);

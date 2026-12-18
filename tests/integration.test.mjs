@@ -216,9 +216,9 @@ test('installed lifecycle enforces configured docs, scope, freshness, failure, f
   assert.equal(f.git('status','--porcelain'),'');
 });
 
-test('portable verification shares the configured fix budget across resume and audits', async t => {
+test('portable verification tracks unlimited fixes across resume and audits', async t => {
   const f = await fixture(t);
-  await install(f, {runtime:'portable', policy:{maxCombinedFixAttempts:6}});
+  await install(f, {runtime:'portable'});
   await f.write('src/main.mjs','export const value = 0;\n');
   await f.write('docs/API.md','Value: 0\n');
   for (let i = 1; i <= 5; i++) {
@@ -230,7 +230,7 @@ test('portable verification shares the configured fix budget across resume and a
   const start = () => f.ok('tools/exec-plans/start-plan.mjs', PLAN);
   const metrics = 'tools/harness/metrics.mjs';
   start();
-  for (let i = 1; i <= 7; i++) {
+  for (let i = 1; i <= 10; i++) {
     if (i === 6) assert.match(start().stdout, /"nextAction":"resume-fix"/);
     await f.write('src/main.mjs', 'export const value = ' + i + ';\n');
     await f.write('docs/API.md','Value: ' + i + '\n');
@@ -240,25 +240,17 @@ test('portable verification shares the configured fix budget across resume and a
     await f.write('.tmp/fix-attempt.json',JSON.stringify(notes));
     const args = [metrics,'--plan',PLAN,'--fix'];
     if (i > 5) {
-      const mustFix = Array.from({length:8-i}, (_,n) => ({id:'F-' + n}));
+      const mustFix = Array.from({length:11-i}, (_,n) => ({id:'F-' + n}));
       await f.write('.tmp/audit-result.json',JSON.stringify({...syntheticAudit(report), outcome:'fixable', mustFix}));
       f.ok(metrics,'--plan',PLAN,'--audit');
     }
-    if (i === 7) {
-      assert.match(start().stdout, /"nextAction":"owner-direction"/);
-      assert.match(f.fail(...args),/All 6 combined fix attempts/);
-    }
-    else {
-      const result = JSON.parse(f.ok(...args).stdout);
-      assert.equal(result.attempt,i);
-      if (i === 6) assert.equal(result.extensionReason,'verification passed');
-      assert.match(f.fail(...args),/Already recorded/);
-    }
+    if (i === 10) assert.match(start().stdout, /"nextAction":"fix"/);
+    const result = JSON.parse(f.ok(...args).stdout);
+    assert.equal(result.attempt,i);
+    assert.match(f.fail(...args),/Already recorded/);
   }
   const totals = JSON.parse(f.ok(metrics).stdout);
-  assert.equal(totals.fixAttempts,6);
-  assert.equal(totals.extendedAttempts,1);
-  assert.equal(totals.extendedExecutions,1);
+  assert.equal(totals.fixAttempts,10);
   assert.equal(totals.resumes,2);
 });
 
@@ -405,16 +397,13 @@ test('actual OpenCode plugin hook denies audit writes/shell/MCP/delegation and e
     await auditResponse({...syntheticAudit(current), outcome:'fixable', mustFix, feedbackAssessment:[confirmed]},'confirmed-' + attempt);
     await assert.rejects(invoke('bash',{command:completionCommand(current)}),/Complete the latest independent audit/);
     if (attempt === 2) assert.equal(resumeAction(), 'fix');
-    if (attempt <= 8) {
-      await invoke('task',fix);
-      await assert.rejects(invoke('task',fix),/Already recorded/);
-    }
+    await invoke('task',fix);
+    await assert.rejects(invoke('task',fix),/Already recorded/);
   }
-  assert.equal((await metrics.metrics(f.root)).extendedAttempts,3);
-  await assert.rejects(invoke('task',fix),/All 8 combined fix attempts/);
+  assert.equal((await metrics.metrics(f.root)).fixAttempts,9);
   const freshHooks = await plugin.server({directory:f.root,client:{}});
   await freshHooks['chat.params']({sessionID:'resumed',agent:'broke-orchestrator',model:model('implement')});
-  await assert.rejects(freshHooks['tool.execute.before']({sessionID:'resumed',tool:'task'},{args:fix}),/All 8 combined fix attempts/);
+  await assert.rejects(freshHooks['tool.execute.before']({sessionID:'resumed',tool:'task'},{args:fix}),/Already recorded/);
 
   await hooks['chat.params']({sessionID:'fix',agent:config.roles.fix.agent,model:model('fix')});
   await hooks['tool.execute.before']({sessionID:'fix',tool:'write'},{args:{filePath:'src/main.mjs'}});
@@ -431,7 +420,6 @@ test('actual OpenCode plugin hook denies audit writes/shell/MCP/delegation and e
   await f.write('.tmp/audit-result.json',freshReceipt.auditJSON);
   await invoke('bash',{command:completionCommand(freshReport)});
   f.ok('tools/exec-plans/complete-plan.mjs',...completion);
-  assert.equal((await metrics.metrics(f.root)).completedAfterExtension,1);
   assert.match(await f.read('docs/exec-plans/archive/demo.md'),/Status: `done`/);
 });
 

@@ -141,7 +141,7 @@ export async function authorize({ root, config, role, tool, args }) {
       let event;
       try { event = fixEvent(report, notes, resumed); }
       catch { event = { kind: 'fix', verificationId: report.verificationId, generatedAt: report.generatedAt, fingerprint, resumed, notesUnavailable: true }; }
-      await reserveFix(root, plan.state, report, event, config.policy);
+      await reserveFix(root, plan.state, report, event);
     }
     return;
   }

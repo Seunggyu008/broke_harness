@@ -24,7 +24,7 @@ On resume, read the helper's `Resume state` JSON. Tell the user what remains val
 - For `record-audit` confirm the portable result came from the independent review of this exact run. If uncertain, repeat that audit. For `persist-audit` use the OpenCode receipt. Recover missing evidence or repeat the affected step. Never relabel evidence.
 - For `owner-direction`, disputed feedback or conflicting evidence, stop at the blocker. For `request-completion-approval` go to Completion. A resume never grants approval.
 
-Use `node tools/harness/metrics.mjs --plan <plan-path> <flag>` for conversation decisions. Record `--paused` for a pending owner decision or declined completion, and `--continued` only after explicit direction to proceed. A routine session break needs no marker. These flags cannot extend the fix budget.
+Use `node tools/harness/metrics.mjs --plan <plan-path> <flag>` for conversation decisions. Record `--paused` for a pending owner decision or declined completion, and `--continued` only after explicit direction to proceed. A routine session break needs no marker.
 
 For a user-created Git handoff, follow docs/exec-plans/README.md. A fresh checkout automatically recovers the baseline. If a local record pins an earlier HEAD, use `node tools/exec-plans/start-plan.mjs <plan-path> --resume-wip` only for a confirmed handoff. Inspect the printed baseline and include committed work in review. Preserve prior fix counts and outstanding feedback. Never push, reset, or commit a checkpoint on the user's behalf.
 
@@ -36,7 +36,7 @@ Follow .broke-harness/commands/implement-plan.md. In portable mode implement dir
 
 Run `node tools/harness/run.mjs --plan <plan-path>` after implementation and every correction. Read .tmp/harness-report.json. Stop on scope, baseline, proof or other blocking issues. For command failures use the correction route above.
 
-After correcting a failed check, append `--retry` when the failed checks can run independently and are cheaper than the full list. Add `--affected 1,3` with the one-based verify indices of other checks affected by the fix, including any prerequisites. Use normal full verification for audit fixes, missing or mismatched reports, or uncertain dependencies. A failed retry marks omitted checks SKIP and consumes the usual correction budget on the next fix. A successful subset automatically triggers full verification. Only a full PASS allows audit or completion.
+After correcting a failed check, append `--retry` when the failed checks can run independently and are cheaper than the full list. Add `--affected 1,3` with the one-based verify indices of other checks affected by the fix, including any prerequisites. Use normal full verification for audit fixes, missing or mismatched reports, or uncertain dependencies. A failed retry marks omitted checks SKIP. A successful subset automatically triggers full verification. Only a full PASS allows audit or completion.
 
 On a pass inspect the mapped assertions and results and collect actual observations for alternative checks. For light plans without independent audit, only when manual checks exist, write .tmp/observations.json with the report's verificationId and changeFingerprint (as harnessChangeFingerprint) and an evidence object mapping each manual coverage or regression AC ID to its observed result. Never fabricate evidence.
 
@@ -44,9 +44,9 @@ When an audit is required or requested, delegate .broke-harness/commands/start-p
 
 ## Corrections and automatic metrics
 
-Count inline and delegated fixes for failed checks and independent audit findings together. There are five standard fix attempts and up to three extensions according to policy.maxCombinedFixAttempts. Reserve once per report before correcting. Portable sessions run `node tools/harness/metrics.mjs --plan <plan-path> --fix`. OpenCode reserves at delegation. The helper records the attempt and reads relevant audit evidence automatically. Use the implementer for light work and standard verification failures. Delegate other corrections to the configured fixer. Stop on denied reservations. Always verify the last attempt.
+Corrections for failed checks and audit findings have no fixed attempt limit. Reserve once per report before correcting. Portable sessions run `node tools/harness/metrics.mjs --plan <plan-path> --fix`. OpenCode reserves at delegation. The helper records the attempt and reads relevant audit evidence automatically. Use the implementer for light work and standard verification failures. Delegate other corrections to the configured fixer. Stop on denied reservations. Always verify the last attempt.
 
-Extensions require changed work and fewer failed checks, newly passing verification, fewer findings without additional must-fix findings, or a fresh diagnosis supported by changed evidence. Stop on recurring regressions or two stalled fixes without new evidence. For a new diagnosis use a fresh context. Optional .tmp/fix-attempt.json fields are hypothesis, approach, uncertainty, diagnosisEvidence, boolean resumed and verificationId. OpenCode accepts the four notes as named prompt lines. Keep notes sanitized, single-line and at most 400 characters each.
+Stop on recurring regressions or two stalled fixes without new evidence. For a new diagnosis use a fresh context. Optional .tmp/fix-attempt.json fields are hypothesis, approach, uncertainty, diagnosisEvidence, boolean resumed and verificationId. OpenCode accepts the four notes as named prompt lines. Keep notes sanitized, single-line and at most 400 characters each.
 
 Execution metrics are automatic. No routine history lookups, wait tracking or notes are required. Use `node tools/harness/metrics.mjs --plan <plan-path> --history` for diagnosis or a handoff if needed.
 
@@ -56,7 +56,7 @@ When optional and unrequested, go directly to completion approval. Otherwise sha
 
 Record `--waiting` when sending work for review, `--returned` on receipt of feedback or revised direction, and `--disputed` for an unresolved batch. After the user explicitly closes review of the current evidence, record `--review-closed`. Use the metrics command above. Record only the state. If feedback details are unavailable on resume, ask for them before acting. Closure applies only to that verification and audit sequence.
 
-For pasted feedback, assess each point and proposed correction against current evidence before any edit. Use the independent auditor when auditing, otherwise the light implementer assesses it. A disputed, unverified or out-of-scope point pauses the entire batch for user direction. Reassess revised feedback. A scope expansion requires amendment and approval. Route confirmed audit findings through the same budget and verification loop. On unaudited light work handle confirmed user feedback as an implementation revision, then rerun verification. Reopen applicable review after changes. Keep unresolved feedback open across resumes.
+For pasted feedback, assess each point and proposed correction against current evidence before any edit. Use the independent auditor when auditing, otherwise the light implementer assesses it. A disputed, unverified or out-of-scope point pauses the entire batch for user direction. Reassess revised feedback. A scope expansion requires amendment and approval. Route confirmed audit findings through the same correction and verification loop. On unaudited light work handle confirmed user feedback as an implementation revision, then rerun verification. Reopen applicable review after changes. Keep unresolved feedback open across resumes.
 
 ## Completion
 

@@ -67,7 +67,7 @@ Omit --config for the default portable harness. For tailored docs or full bootst
 1. Ask an agent to /write-plan, or create a draft in docs/exec-plans/active/ using the template.
 2. Review and approve its status.
 3. Run /start-plan --plan docs/exec-plans/active/<file>.md. The agent implements the plan, runs verification and follows the approved review requirements.
-4. Each correction consumes one combined attempt. Rerun all approved checks and repeat applicable reviews. Audits do not spend fix attempts.
+4. Record each correction, rerun all approved checks and repeat applicable reviews.
 5. When external review applies, share feedback or confirm review is resolved. Disputed points pause the batch for your direction.
 6. Review the evidence and proposed message. A separate approval authorizes the gate, archival and a scoped local commit. The agent reports its hash and message.
 7. Invoke /update-docs explicitly when docs need cleanup, correction or reorganization.
@@ -116,9 +116,9 @@ Before upgrading, move any model and tuning settings you want to keep from `brok
 
 ## Fix attempts
 
-Set `policy.maxCombinedFixAttempts` in the install configuration to an integer from 5 through 8. A value of 5 disables extensions. The default of 8 permits up to three additional fixes, one at a time. Upgrading a legacy fixed limit of 3 or 5 adopts this default. Finish active plans before upgrading because their configuration is pinned.
+There is no fixed limit on corrections for failed checks or audit findings. Reserve one correction per verification report. Stop if a regression returns or the same failure persists through two fixes without new evidence. Use a fresh fixer with a new diagnosis supported by changed evidence to continue a stalled investigation.
 
-Each extension requires a changed worktree and fewer failed commands, newly passing verification, fewer audit findings without more must-fix findings, or a fresh diagnosis supported by changed evidence. A recurring regression or two unsuccessful attempts at the same failure without new evidence stop the loop early. Run `node tools/harness/metrics.mjs` to see the reason for each extension, total `extendedAttempts` and the number of plans `completedAfterExtension`.
+Run `node tools/harness/metrics.mjs` to review attempt history. Upgrades remove previous attempt limits. Finish active plans before upgrading because their configuration is pinned.
 
 ## Migrating from versions before 0.4
 

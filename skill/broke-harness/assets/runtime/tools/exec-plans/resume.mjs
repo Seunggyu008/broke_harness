@@ -74,13 +74,9 @@ export async function resolveResumeState(root, state, planText) {
     status.verificationId = report.verificationId;
     const correction = async () => {
       const { used, reserved } = await fixStatus(root, state, report, events);
-      const config = state.configurationHash ? await read('broke-harness.config.json') : undefined;
-      const limit = config?.policy?.maxCombinedFixAttempts ?? 8;
       status.fixAttempts = used;
-      status.fixLimit = limit;
       if (reserved) return next('resume-fix', 'Inspect the existing reservation. Do not spend another attempt on this run.');
-      if (used >= limit) return next('owner-direction', 'Combined fix budget exhausted.');
-      return next('fix', 'Reserve a correction through the approved route. Progress and repeat-failure checks apply.');
+      return next('fix', 'Reserve a correction through the approved route. Repeat-failure checks apply.');
     };
     if (report.status === 'FAIL') {
       status.verification = 'failed';

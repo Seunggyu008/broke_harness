@@ -16,7 +16,7 @@ For independent commands, add `"parallelGroups":[[1,2],[4,5]]` to the Harness Co
 
 After a local verification failure, use `node tools/harness/run.mjs --plan <path> --retry` to recheck failures first. Add `--affected 1,3` for other affected checks or prerequisites. Use a normal run when dependencies are unclear. If the subset fails, omitted commands show SKIP. If it passes, all commands run again with fresh logs before audit or completion. Selecting every check runs the list once. Use retries when another failure would waste significant time. A successful subset costs an extra run of those checks.
 
-Run --reproduce before application edits for every automated regression entry. Use the same approved commands after corrections. The combined budget allows five attempts and up to three extensions with progress. Review disputed feedback with the user before edits. After all applicable reviews, request explicit approval for archival and a scoped commit with a proposed message. Refresh stale evidence and reopen applicable review after edits.
+Run --reproduce before application edits for every automated regression entry. Use the same approved commands after corrections. Corrections have no fixed attempt limit. Stop on recurring regressions or repeated failures without new evidence. Review disputed feedback with the user before edits. After all applicable reviews, request explicit approval for archival and a scoped commit with a proposed message. Refresh stale evidence and reopen applicable review after edits.
 
 ```text
 node tools/exec-plans/complete-plan.mjs docs/exec-plans/active/<file>.md --harness .tmp/harness-report.json [--audit .tmp/audit-result.json] --approve <current-change-fingerprint> --commit-message "<implementation summary>"

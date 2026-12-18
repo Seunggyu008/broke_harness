@@ -49,7 +49,7 @@ The other default names are `broke-plan`, `broke-fix`, `broke-orchestrator` and 
 
 Before upgrading, move any model and tuning settings you want to keep from `broke-harness.config.json` into OpenCode. Combine provider and model as `provider/model`. The update preview shows which legacy fields will be removed. The installer leaves your OpenCode files untouched.
 
-The fixed policy fields are standardFixAttempts (5), requireIndependentAudit (true), auditReadOnly (true) and requireCompletionApproval (true). Set maxCombinedFixAttempts to an integer from 5 through 8 (default 8). Upgrades migrate legacy fixed limits of 3 and 5 to the new defaults and retain custom role settings. The standardFixAttempts field distinguishes an explicit new cap of 5 from a legacy installation.
+The fixed policy fields are requireIndependentAudit (true), auditReadOnly (true) and requireCompletionApproval (true). Upgrades remove standardFixAttempts and maxCombinedFixAttempts. Omit both from new installation inputs.
 
 Completion's approval token binds the reviewed diff, not a human identity or conversation turn. --commit-message creates the approved local commit only after validation and archival. The agent asks for both actions in its final question. The OpenCode shell grammar accepts a double-quoted message of up to 120 characters using letters, numbers, spaces and . , : / _ - ( ) punctuation. The standalone `/commit` helper accepts staged commits with `feature/`, `refactor/`, or `fix/` subjects. Raw Git commands remain denied. The requireIndependentAudit invariant protects required audits. Explicit light plans can omit the audit unless opted in. Any supplied audit must be clean and bound to the current passing local harness.
 

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { inspect } from './profile.mjs';
 import { compatibleAgentSettings } from '../adapters/opencode/v2.mjs';
 import { render } from './render.mjs';
-import { defaults, resolveConfiguration } from './configuration.mjs';
+import { resolveConfiguration } from './configuration.mjs';
 import { hash, json, readOptional, safePath, parseJSONC } from './safe-files.mjs';
 
 const manifestPath = '.broke-harness/manifest.json';
@@ -37,14 +37,11 @@ export async function preview(root, input, { update = false } = {}) {
   }
   const installedConfig = installed === null ? {} : JSON.parse(installed);
   let configText = installed;
-  // The standard field distinguishes a deliberate five-attempt cap from the old fixed default.
-  if (update && installedConfig.policy?.standardFixAttempts === undefined &&
-      [3, 5].includes(installedConfig.policy?.maxCombinedFixAttempts)) {
-    const { standardFixAttempts, maxCombinedFixAttempts } = defaults.policy;
-    Object.assign(installedConfig.policy, { standardFixAttempts, maxCombinedFixAttempts });
-    configText = installed.replace(/(\s*)("maxCombinedFixAttempts"\s*:\s*)[35](?=\s*[,}])/,
-      (_, space, key) => space + '"standardFixAttempts": ' + standardFixAttempts + ',' + space + key + maxCombinedFixAttempts);
-    if (JSON.parse(configText).policy.standardFixAttempts !== standardFixAttempts) configText = json(installedConfig);
+  if (update && (installedConfig.policy?.standardFixAttempts !== undefined ||
+      installedConfig.policy?.maxCombinedFixAttempts !== undefined)) {
+    delete installedConfig.policy.standardFixAttempts;
+    delete installedConfig.policy.maxCombinedFixAttempts;
+    configText = json(installedConfig);
   }
   const config = resolveConfiguration(input ?? installedConfig);
   const legacyRoles = Object.entries((input ?? installedConfig).roles ?? {})

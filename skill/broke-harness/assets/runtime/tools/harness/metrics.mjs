@@ -59,8 +59,7 @@ async function main([flag, plan, action, ...extra]) {
     if (current && typeof notes.resumed !== 'boolean') throw new Error('Current fix notes require boolean resumed');
     const event = current ? fixEvent(report, notes, notes.resumed) :
       { kind: 'fix', verificationId: report.verificationId, generatedAt: report.generatedAt, fingerprint: report.changeFingerprint, notesUnavailable: true };
-    const policy = state.configurationHash ? JSON.parse(await read('broke-harness.config.json')).policy : undefined;
-    const result = await reserveFix(root, state, report, event, policy);
+    const result = await reserveFix(root, state, report, event);
     return { executionId: state.executionId, action, ...result };
   }
   return { executionId: state.executionId, action };
