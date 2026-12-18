@@ -220,7 +220,7 @@ test('update refreshes an older installation, preserves project assets and refus
     return JSON.parse(result.stdout);
   };
   assert.match(run('--dry-run').stderr, /requires an installed harness/);
-  const config = { ...blueprint, runtime: 'opencode', roles: { fix: { steps: 170 } } };
+  const config = { ...blueprint, runtime: 'opencode', roles: { fix: { agent: 'broke-fix' } } };
   const initial = await preview(f.root, config);
   await apply(f.root, initial.approval, config);
 
@@ -242,7 +242,7 @@ test('update refreshes an older installation, preserves project assets and refus
   const configFile = 'broke-harness.config.json';
   const migratedConfig = (await f.read(configFile)) + '\n';
   const legacy = migratedConfig.replace(/^ +"standardFixAttempts": 5,\n/m, '');
-  const oldConfig = legacy.replace('"maxCombinedFixAttempts": 8', '"maxCombinedFixAttempts": 3');
+  const oldConfig = legacy.replace('"agent": "broke-fix"', '"agent": "broke-fix", "steps": 170').replace('"maxCombinedFixAttempts": 8', '"maxCombinedFixAttempts": 3');
   await f.write(configFile, legacy.replace('"maxCombinedFixAttempts": 8', '"maxCombinedFixAttempts": 5'));
   assert.equal(updatePreview().operations.find(o => o.path === configFile).action, 'replace');
   await f.write(configFile, migratedConfig.replace('"maxCombinedFixAttempts": 8', '"maxCombinedFixAttempts": 5'));
@@ -275,9 +275,10 @@ test('update refreshes an older installation, preserves project assets and refus
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout).removed, [obsoleteFile]);
   assert.equal(await f.read(runtimeFile), originalRuntime);
-  assert.equal(await f.read(configFile), migratedConfig);
+  assert.deepEqual(JSON.parse(await f.read(configFile)), JSON.parse(migratedConfig));
+  assert.ok(proposed.warnings.some(w => w.includes('broke-fix')));
   const { agent } = JSON.parse(await f.read('.broke-harness/opencode.json'));
-  assert.equal(agent['broke-fix'].steps, 170);
+  assert.equal('steps' in agent['broke-fix'], false);
   assert.equal(JSON.parse(await f.read(manifestPath)).version, version);
   await assert.rejects(lstat(path.join(f.root, obsoleteFile)), { code: 'ENOENT' });
   await assert.rejects(lstat(path.join(f.root, '.git')), { code: 'ENOENT' });
@@ -480,12 +481,12 @@ test('OpenCode docs maintenance allows docs-only edits and patches, denies code/
   const hooks = await plugin.server({directory:f.root,client:{}});
   const config = JSON.parse(await f.read('broke-harness.config.json'));
   const { agent } = JSON.parse(await f.read('.broke-harness/opencode.json'));
-  assert.equal(agent[config.roles.implement.agent].steps, 150);
-  assert.equal(agent[config.roles.fix.agent].steps, 150);
-  assert.equal(agent[config.roles.audit.agent].steps, 100);
-  assert.match(await f.read('.opencode/commands/commit.md'), /agent: broke-orchestrator/);
-  const effective = {agent:{build:{model:'owner/model',mode:'primary'}}};
+  for (const role of Object.values(agent)) assert.equal('steps' in role, false);
+  const settings = {model:'owner/review',steps:43,temperature:0.4,variant:'high'};
+  const effective = {agent:{build:{model:'owner/model',mode:'primary'},'broke-audit':settings}};
   await hooks.config(effective); assert.equal(effective.agent.build.model,'owner/model');
+  for (const [key,value] of Object.entries(settings)) assert.equal(effective.agent['broke-audit'][key],value);
+  assert.equal(effective.agent['broke-audit'].permission['*'],'deny');
   await assert.rejects(hooks.config({agent:{'broke-orchestrator':{prompt:'owner role'}}}), /Existing agent conflicts/);
   await hooks['chat.params']({sessionID:'docs',agent:'broke-docs',model:{providerID:'any',id:'owner'}});
   const invoke = (tool,args) => hooks['tool.execute.before']({sessionID:'docs',tool,callID:tool},{args});
@@ -496,7 +497,7 @@ test('OpenCode docs maintenance allows docs-only edits and patches, denies code/
   for (const filePath of ['src/main.mjs','agent.md','docs/exec-plans/active/task.md','docs/EXEC-PLANS/active/task.md','docs/credentials.md','.git/config']) await assert.rejects(invoke('write',{filePath,content:'unsafe'}));
   await assert.rejects(invoke('apply_patch',{patchText:'*** Begin Patch\n*** Update File: docs/PRODUCT.md\n*** Move to: src/code.md\n*** End Patch'}),/cannot edit/);
   await assert.rejects(invoke('bash',{command:'git push'}),/denies bash/);
-  await hooks['chat.params']({sessionID:'orchestrator',agent:'broke-orchestrator',model:{providerID:config.roles.implement.provider,id:config.roles.implement.model}});
+  await hooks['chat.params']({sessionID:'orchestrator',agent:'broke-orchestrator',model:{providerID:'owner',id:'chosen'}});
   await hooks['tool.execute.before']({sessionID:'orchestrator',tool:'question'},{args:{questions:[]}});
   const invokeCompletion = command => hooks['tool.execute.before']({sessionID:'orchestrator',tool:'bash'},{args:{command}});
   const command = `node tools/exec-plans/complete-plan.mjs ${COMPLETION_ARGS.join(' ')} --approve sha256:${'a'.repeat(64)}`;
@@ -556,10 +557,13 @@ test('JSONC role collisions are reported before install without false matches in
   const text = '// keep comment\n{"url":"https://example.invalid/a,}","agent":{"broke-implement":{"model":"owner/model",},},}';
   assert.equal(parseJSONC(text).url,'https://example.invalid/a,}');
   await f.write('opencode.jsonc',text);
+  assert.deepEqual((await preview(f.root,{runtime:'opencode'})).conflicts,[]);
+  const conflict = text.replace('"model":"owner/model"','"permission":{"edit":"allow"}');
+  await f.write('opencode.jsonc',conflict);
   const p = await preview(f.root,{runtime:'opencode'});
   assert.ok(p.conflicts.some(c => c.includes('existing role broke-implement')));
   await assert.rejects(apply(f.root,p.approval,{runtime:'opencode'}),/Installation conflicts/);
-  assert.equal(await f.read('opencode.jsonc'),text);
+  assert.equal(await f.read('opencode.jsonc'),conflict);
   await f.write('opencode.jsonc','{"permission":{"task":{"broke-implement":"ask"}},"agent":{"build":{"model":"owner/default"}}}');
   assert.deepEqual((await preview(f.root,{runtime:'opencode'})).conflicts,[]);
 });

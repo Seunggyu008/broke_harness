@@ -4,13 +4,6 @@ const READ_ALIASES = new Set(['glob', 'grep', 'list']);
 const EFFECTS = new Set(['allow', 'deny', 'ask']);
 const AUDIT_EVENT_TYPES = ['session.inbox.enqueued'];
 
-export function splitModel(value) {
-  if (typeof value !== 'string') throw new Error('Role model must be provider/model');
-  const index = value.indexOf('/');
-  if (index < 1 || index === value.length - 1) throw new Error(`Unsupported role model: ${value}`);
-  return { providerID: value.slice(0, index), id: value.slice(index + 1) };
-}
-
 export function toV2Permissions(permission = {}) {
   const rules = [];
   for (const [name, value] of Object.entries(permission)) {
@@ -39,17 +32,22 @@ export function toV2Agent(name, definition) {
     description: definition.description,
     mode: definition.mode,
     system: definition.prompt,
-    steps: definition.steps,
-    model: splitModel(definition.model),
     permissions: toV2Permissions(definition.permission),
   };
 }
 
+// OpenCode can supply a default mode for a settings-only agent.
 export function sameAgentIdentity(existing, target) {
   return Boolean(existing)
-    && existing.mode === target.mode
-    && existing.model?.providerID === target.model.providerID
-    && existing.model?.id === target.model.id;
+    && (existing.id ?? existing.name ?? target.id) === target.id
+    && (!existing.system || existing.system === target.system)
+    && (!existing.description || existing.description === target.description);
+}
+
+export function compatibleAgentSettings(existing, definition) {
+  if (!existing || typeof existing !== 'object' || Array.isArray(existing)) return false;
+  return !existing.disable && !existing.tools && Object.entries(definition).every(([key, value]) =>
+    existing[key] === undefined || JSON.stringify(existing[key]) === JSON.stringify(value));
 }
 
 export function parseBackgroundResult(text) {

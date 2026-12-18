@@ -1,11 +1,11 @@
 {
-	"folders": [
-		{
-			"path": "../../../.."
-		},
-		{
-			"path": "../../../../../mePortfolio"
-		}
-	],
-	"settings": {}
+  "folders": [
+    {
+      "path": "../../../..",
+    },
+    {
+      "path": "../../../../../../ai-evals",
+    },
+  ],
+  "settings": {},
 }

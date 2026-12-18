@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile, lstat } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
-import { assertSafeRepoPath, computeChangeFingerprint, getChangedFiles, getHeadRevision } from './change-state.mjs';
+import { assertSafeRepoPath, computeChangeFingerprint, planChanges, getHeadRevision } from './change-state.mjs';
 import { executionKey } from './execution.mjs';
 
 const text = s => typeof s === 'string' && Boolean(s.trim()) && !/^(todo|tbd|n\/a|<.*>)$/i.test(s.trim());
@@ -94,11 +94,11 @@ export async function reproduce(root, state, diagnosticDir, runVerification) {
   if (!state || !automated(state.harnessContract).length) throw new Error('Start an approved plan with automated regression coverage first');
   const rules = automated(state.harnessContract);
   const paths = new Set(rules.flatMap(([,rule]) => rule.testPaths));
-  const changed = await getChangedFiles(root);
+  const changed = await planChanges(root, state);
   if (changed.some(p => p !== state.planPath && !paths.has(p)))
     throw new Error('Reproduce before implementation. Only approved test files may differ from the baseline.');
   const before = await computeChangeFingerprint(root, changed);
-  const proof = { execution: executionKey(state), head: state.headRevision, cases: {} };
+  const proof = { execution: executionKey(state), head: state.implementationBase ?? state.headRevision, cases: {} };
   const results = new Map();
   for (const [id, rule] of rules.sort((a,b) => a[1].test - b[1].test)) {
     const testHash = await testFingerprint(root, rule.testPaths);
@@ -109,7 +109,7 @@ export async function reproduce(root, state, diagnosticDir, runVerification) {
     const logs = await logEvidence(root, result, rule.expectedFailure);
     proof.cases[id] = { testHash, logs, test: rule.test, exitCode: result.exitCode, stdoutPath: result.stdoutPath, stderrPath: result.stderrPath };
   }
-  if (await computeChangeFingerprint(root, await getChangedFiles(root)) !== before || await getHeadRevision(root) !== state.headRevision)
+  if (await computeChangeFingerprint(root, await planChanges(root, state)) !== before || await getHeadRevision(root) !== state.headRevision)
     throw new Error('Reproduction mutated the worktree or HEAD');
   await mkdir(await assertSafeRepoPath(root, '.tmp/harness/proofs'), { recursive: true });
   await writeFile(await assertSafeRepoPath(root, proofPath(state)), JSON.stringify(proof, null, 2) + '\n');
@@ -124,7 +124,7 @@ export async function regressionProof(root, state, contract, verification) {
     if (error.code === 'ENOENT') throw new Error('Missing regression proof. Run --reproduce before implementation.');
     throw error;
   }));
-  if (proof.execution !== executionKey(state) || proof.head !== state.headRevision) throw new Error('Stale regression baseline');
+  if (proof.execution !== executionKey(state) || proof.head !== (state.implementationBase ?? state.headRevision)) throw new Error('Stale regression baseline');
   for (const [id, rule] of automated(contract)) {
     const red = proof.cases[id];
     if (red?.test !== rule.test || red.exitCode !== 1 || red.testHash !== await testFingerprint(root, rule.testPaths) ||

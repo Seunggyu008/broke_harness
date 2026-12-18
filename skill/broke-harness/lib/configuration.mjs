@@ -4,10 +4,10 @@ export const defaults = {
   schemaVersion: 1, runtime: 'portable', bootstrap: 'harness',
   project: { summary: '', documentation: [], scaffold: [] },
   roles: {
-    plan: { agent: 'broke-plan', provider: 'opencode', model: 'muse-spark-1.3-contributor-free' },
-    implement: { agent: 'broke-implement', provider: 'opencode-go', model: 'deepseek-v4.1-flash' },
-    audit: { agent: 'broke-audit', provider: 'opencode-go', model: 'muse-spark-1.3-contributor' },
-    fix: { agent: 'broke-fix', provider: 'opencode-go', model: 'deepseek-v4.1-flash' },
+    plan: { agent: 'broke-plan' },
+    implement: { agent: 'broke-implement' },
+    audit: { agent: 'broke-audit' },
+    fix: { agent: 'broke-fix' },
   },
   documentationSync: { rules: [] },
   policy: { standardFixAttempts: 5, maxCombinedFixAttempts: 8, requireIndependentAudit: true, auditReadOnly: true, requireCompletionApproval: true },
@@ -49,16 +49,14 @@ export function resolveConfiguration(input = {}) {
     keys(input.roles, Object.keys(defaults.roles), 'roles');
     for (const [name, role] of Object.entries(input.roles)) {
       keys(role, ['agent','provider','model','temperature','steps'], `role ${name}`);
-      Object.assign(config.roles[name], role);
+      // Accept legacy keys while OpenCode resolves runtime settings.
+      if (Object.hasOwn(role, 'agent')) config.roles[name].agent = role.agent;
     }
   }
   const names = new Set(['broke-orchestrator','broke-docs']);
   for (const [name, role] of Object.entries(config.roles)) {
     if (!/^[a-z][a-z0-9-]*$/.test(role.agent) || names.has(role.agent)) throw new Error(`Role ${name} needs a unique agent name`);
     names.add(role.agent);
-    if (!/^[a-zA-Z0-9._-]+$/.test(role.provider) || typeof role.model !== 'string' || !/^[a-zA-Z0-9._:/-]+$/.test(role.model)) throw new Error(`Invalid provider/model for ${name}`);
-    if (role.temperature !== undefined && (!Number.isFinite(role.temperature) || role.temperature < 0 || role.temperature > 2)) throw new Error('Invalid temperature');
-    if (role.steps !== undefined && (!Number.isInteger(role.steps) || role.steps < 1 || role.steps > 1000)) throw new Error('Invalid steps');
   }
   if (input.policy) {
     keys(input.policy, Object.keys(defaults.policy), 'policy');

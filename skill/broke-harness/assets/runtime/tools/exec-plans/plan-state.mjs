@@ -9,7 +9,7 @@ function statePath(repoRoot, planPath) {
   return path.join(repoRoot, ".tmp", "exec-plans", `${id}.json`);
 }
 
-export async function checkPlanState(repoRoot, planPath, headRevision, contract, criteria) {
+export async function checkPlanState(repoRoot, planPath, headRevision, contract, criteria, resumeWip = false) {
   await assertSafeRepoPath(repoRoot, path.relative(repoRoot, statePath(repoRoot, planPath)).split(path.sep).join('/'));
   let state;
   try {
@@ -18,8 +18,8 @@ export async function checkPlanState(repoRoot, planPath, headRevision, contract,
     if (error.code === "ENOENT") return null;
     throw new Error(`Cannot read the start/resume record for ${planPath}: ${error.message}`);
   }
-  if (!state || state.planPath !== planPath || state.headRevision !== headRevision) {
-    throw new Error("Plan baseline changed since starting. Restore or explicitly reconcile the starting revision before resuming; do not commit implementation before completion.");
+  if (!state || state.planPath !== planPath || (!resumeWip && state.headRevision !== headRevision)) {
+    throw new Error("Plan baseline changed since starting. Restore or explicitly reconcile the starting revision before resuming; for a deliberate handoff use start-plan.mjs <plan-path> --resume-wip.");
   }
   if (
     !isDeepStrictEqual(state.harnessContract, contract) ||
@@ -39,17 +39,18 @@ async function configurationHash(repoRoot) {
   catch (e) { if (e.code === 'ENOENT') return null; throw e; }
 }
 
-export async function writePlanState(repoRoot, planPath, headRevision, contract, criteria) {
+export async function writePlanState(repoRoot, planPath, headRevision, contract, criteria, implementationBase, identity) {
   const target = statePath(repoRoot, planPath);
   await assertSafeRepoPath(repoRoot, path.relative(repoRoot, target).split(path.sep).join('/'));
   await mkdir(path.dirname(target), { recursive: true });
   const state = {
     planPath,
     headRevision,
+    implementationBase,
     harnessContract: contract,
     acceptanceCriteria: criteria,
-    startedAt: new Date().toISOString(),
-    executionId: randomUUID(),
+    startedAt: identity?.startedAt ?? new Date().toISOString(),
+    executionId: identity?.executionId ?? randomUUID(),
     configurationHash: await configurationHash(repoRoot),
   };
   await writeFile(target, `${JSON.stringify(state, null, 2)}\n`, "utf8");

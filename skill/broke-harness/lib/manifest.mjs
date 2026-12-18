@@ -2,6 +2,7 @@ import { mkdir, writeFile, unlink, appendFile, lstat, rename, open } from 'node:
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { inspect } from './profile.mjs';
+import { compatibleAgentSettings } from '../adapters/opencode/v2.mjs';
 import { render } from './render.mjs';
 import { defaults, resolveConfiguration } from './configuration.mjs';
 import { hash, json, readOptional, safePath, parseJSONC } from './safe-files.mjs';
@@ -46,6 +47,12 @@ export async function preview(root, input, { update = false } = {}) {
     if (JSON.parse(configText).policy.standardFixAttempts !== standardFixAttempts) configText = json(installedConfig);
   }
   const config = resolveConfiguration(input ?? installedConfig);
+  const legacyRoles = Object.entries((input ?? installedConfig).roles ?? {})
+    .filter(([, role]) => Object.keys(role).some(key => key !== 'agent'))
+    .map(([name]) => config.roles[name].agent);
+  if (update && config.runtime === 'opencode' && legacyRoles.length) {
+    configText = json({ ...installedConfig, roles: config.roles });
+  }
   const profile = await inspect(root, config);
   if (!previous && config.bootstrap === 'project') {
     if (profile.kind !== 'new-project') throw new Error('Existing projects receive harness structure only; full bootstrap is refused');
@@ -100,14 +107,17 @@ export async function preview(root, input, { update = false } = {}) {
       if (await readOptional(root, file) !== null) conflicts.push(file + ': existing role definition requires manual reconciliation');
     }
   }
+  const definitions = config.runtime === 'opencode' ? JSON.parse(files.get('.broke-harness/opencode.json')).agent : {};
   if (config.runtime === 'opencode') for (const file of ['opencode.json','opencode.jsonc','.opencode/opencode.json','.opencode/opencode.jsonc']) {
     const text = await readOptional(root, file);
     if (text) {
       const existing = parseJSONC(text);
-      for (const name of Object.values(config.roles).map(r => r.agent).concat('broke-orchestrator','broke-docs')) if (Object.hasOwn(existing.agent ?? {}, name)) conflicts.push(`${file}: existing role ${name}; reconcile before installation`);
+      for (const [name, definition] of Object.entries(definitions)) {
+        if (Object.hasOwn(existing.agent ?? {}, name) && !compatibleAgentSettings(existing.agent[name], definition)) conflicts.push(`${file}: existing role ${name}; reconcile before installation`);
+      }
     }
   }
-  const result = { schemaVersion: 1, root, runtime: config.runtime, bootstrap: config.bootstrap, roles: config.roles, profile, conflicts, operations, preserved: ['AGENTS.md','AGENT.md','ARCHITECTURE.md','opencode.json','opencode.jsonc','.opencode/opencode.jsonc'], warnings: ['Project-specific generated files are editable after bootstrap; existing project files are never overwritten.', 'Establish a user-created clean committed baseline before starting the Git-based lifecycle. Final completion approval authorizes the gate, archival and a scoped local commit; Git initialization, branches and pushes remain with the user.', ...(config.runtime === 'opencode' ? ['Review the role overlay and validate live OpenCode provider/model availability.'] : ['Portable commands use the chosen agent\'s existing tools and permissions; no runtime sandbox or model is installed.'])] };
+  const result = { schemaVersion: 1, root, runtime: config.runtime, bootstrap: config.bootstrap, roles: config.roles, profile, conflicts, operations, preserved: ['AGENTS.md','AGENT.md','ARCHITECTURE.md','opencode.json','opencode.jsonc','.opencode/opencode.jsonc'], warnings: ['Project-specific generated files are editable after bootstrap; existing project files are never overwritten.', 'Establish a user-created clean committed baseline before starting the Git-based lifecycle. Final completion approval authorizes the gate, archival and a scoped local commit; Git initialization, branches and pushes remain with the user.', ...(config.runtime === 'opencode' ? [legacyRoles.length ? 'Move legacy model, provider, temperature and step settings to opencode.jsonc before applying. The harness drops these settings for ' + legacyRoles.join(', ') : 'OpenCode resolves agent settings from its own configuration.'] : ['Portable commands use the chosen agent\'s existing tools and permissions; no runtime sandbox or model is installed.'])] };
   return { ...result, approval: hash(json({ ...result, update })) };
 }
 export async function apply(root, approved, input) {

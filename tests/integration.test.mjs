@@ -115,11 +115,13 @@ test('role overrides render consistently; unsupported runtime, capabilities and 
   const roles = Object.fromEntries(['plan','implement','audit','fix'].map(name => [name, { agent: 'custom-' + name, provider: 'example', model: 'selected-' + name, temperature: 0.2, steps: 20 }]));
   await install(f, { roles });
   const overlay = JSON.parse(await f.read('.broke-harness/opencode.json'));
-  for (const [name,role] of Object.entries(roles)) {
-    assert.equal(overlay.agent[role.agent].model, `example/selected-${name}`);
-    assert.equal(overlay.agent[role.agent].steps, 20);
+  for (const role of Object.values(overlay.agent)) {
+    for (const key of ['model', 'temperature', 'steps']) assert.equal(key in role, false);
   }
-  assert.match(await f.read('.opencode/commands/write-plan.md'), /agent: custom-plan\r?\nmodel: example\/selected-plan/);
+  for (const command of ['write-plan','start-plan','implement-plan','start-plan-audit','commit','update-docs']) {
+    assert.doesNotMatch(await f.read('.opencode/commands/' + command + '.md'), /^model:/m);
+  }
+  assert.match(await f.read('.opencode/commands/write-plan.md'), /agent: custom-plan/);
   assert.match(await f.read('.opencode/commands/start-plan-audit.md'), /agent: custom-audit/);
   assert.match(await f.read('.opencode/commands/start-plan.md'), /agent: broke-orchestrator/);
   assert.deepEqual(Object.keys(overlay.agent['broke-orchestrator'].permission.task), ['*','custom-implement','custom-audit','custom-fix']);
@@ -298,7 +300,7 @@ test('actual OpenCode plugin hook denies audit writes/shell/MCP/delegation and e
   const effective = { formatter:{ keep:true }, mcp:{ owner:true }, agent:{ unrelated:{ model:'keep' } } };
   await hooks.config(effective);
   assert.equal(effective.formatter.keep,true); assert.equal(effective.mcp.owner,true); assert.equal(effective.agent.unrelated.model,'keep');
-  const model = role => ({ providerID:config.roles[role].provider, id:config.roles[role].model });
+  const model = role => ({ providerID: 'owner', id: role });
   await hooks['chat.params']({sessionID:'audit',agent:config.roles.audit.agent,model:model('audit')});
   const before = await f.read('src/main.mjs');
   for (const tool of ['write','edit','apply_patch','bash','task','mcp_write','unknown_tool']) {
@@ -312,7 +314,6 @@ test('actual OpenCode plugin hook denies audit writes/shell/MCP/delegation and e
   await assert.rejects(hooks['tool.execute.before']({sessionID:'implement',tool:'write'},{args:{filePath:'outside.txt'}}),/outside allowedPaths/);
   await assert.rejects(hooks['tool.execute.before']({sessionID:'implement',tool:'bash'},{args:{command:'node -e "writeAnything()"'}}),/denies bash/);
   await assert.rejects(hooks['tool.execute.before']({sessionID:'implement',tool:'write'},{args:{filePath:'tools/harness/run.mjs'}}),/cannot edit/);
-  await assert.rejects(hooks['chat.params']({sessionID:'bad-model',agent:config.roles.audit.agent,model:{providerID:'other',id:'fallback'}}),/unavailable or overridden/);
   await assert.rejects(hooks['tool.execute.before']({sessionID:'no-identity',tool:'write'},{args:{}}),/identity unavailable/);
   await hooks['chat.params']({sessionID:'planner',agent:config.roles.plan.agent,model:model('plan')});
   await assert.rejects(hooks['tool.execute.before']({sessionID:'planner',tool:'write'},{args:{filePath:'src/main.mjs'}}),/cannot edit/);

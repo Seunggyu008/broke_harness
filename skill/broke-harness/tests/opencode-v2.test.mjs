@@ -39,7 +39,8 @@ test('rendered plugin exports the V2 definition and registers all six roles', as
     assert.equal(typeof plugin.default.setup, 'function');
     assert.equal(typeof plugin.default.server, 'function');
 
-    const agents = new Map();
+    const settings = { model: { providerID: 'owner', id: 'review' }, steps: 37, request: { settings: { temperature: 0.3 } } };
+    const agents = new Map([['broke-audit', { id: 'broke-audit', ...settings }]]);
     const hooks = {};
     const ctx = {
       location: { directory: root },
@@ -65,7 +66,7 @@ test('rendered plugin exports the V2 definition and registers all six roles', as
 
     const audit = agents.get('broke-audit');
     assert.equal(audit.mode, 'subagent');
-    assert.deepEqual(audit.model, { providerID: 'opencode-go', id: 'muse-spark-1.3-contributor' });
+    for (const [key, value] of Object.entries(settings)) assert.deepEqual(audit[key], value);
     assert.deepEqual(audit.permissions[0], { action: '*', resource: '*', effect: 'deny' });
     assert.ok(audit.permissions.some(rule => rule.action === 'read' && rule.resource === '*' && rule.effect === 'allow'));
     assert.ok(!audit.permissions.some(rule => ['edit', 'shell', 'subagent'].includes(rule.action) && rule.effect !== 'deny'));
@@ -74,7 +75,8 @@ test('rendered plugin exports the V2 definition and registers all six roles', as
     assert.ok(orchestrator.permissions.some(rule => rule.action === 'subagent' && rule.resource === 'broke-audit' && rule.effect === 'allow'));
     assert.ok(orchestrator.permissions.some(rule => rule.action === 'shell' && rule.effect === 'ask'));
 
-    assert.equal(typeof hooks.context, 'function');
+    assert.equal(hooks.context, undefined);
+    assert.equal('model' in orchestrator, false);
     assert.equal(typeof hooks['execute.before'], 'function');
     assert.equal(typeof hooks['execute.after'], 'function');
   } finally {
@@ -85,7 +87,7 @@ test('rendered plugin exports the V2 definition and registers all six roles', as
 test('V2 role permissions translate shell, subagent, and read-only audit policy', () => {
   const overlay = renderAgents(config);
   const audit = toV2Agent('broke-audit', overlay.agent['broke-audit']);
-  assert.deepEqual(audit.model, { providerID: 'opencode-go', id: 'muse-spark-1.3-contributor' });
+  assert.equal('model' in audit, false);
   assert.ok(audit.permissions.some(rule => rule.action === 'read' && rule.resource === '*.env' && rule.effect === 'deny'));
   assert.ok(!audit.permissions.some(rule => rule.action === 'shell' && rule.effect === 'allow'));
 

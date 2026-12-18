@@ -112,6 +112,60 @@ test("resume and local harness reject a changed starting revision", async (t) =>
   assert.match(fixture.fail("tools/harness/run.mjs", "--plan", PLAN), /baseline changed/);
 });
 
+test("fresh checkout resumes committed work, verifies the full diff and commits only remaining work", async t => {
+  const f = await createFixture(t);
+  f.ok("tools/exec-plans/start-plan.mjs", PLAN);
+  await f.implement();
+  f.commit("WIP");
+  await f.write(PLAN, (await f.read(PLAN)) + "\nRemaining: check docs.\n");
+  f.commit("Handoff notes");
+  const other = await createFixture(t);
+  other.git("fetch", f.git("rev-parse", "--show-toplevel").trim(), "HEAD");
+  other.git("checkout", "--detach", "FETCH_HEAD");
+  const start = "tools/exec-plans/start-plan.mjs";
+  assert.match(other.ok(start, PLAN), /Resuming committed work/);
+  other.ok("tools/harness/run.mjs", "--plan", PLAN);
+  const first = JSON.parse(await other.read(".tmp/harness-report.json"));
+  assert.deepEqual(first.scopeFiles, ["docs/behavior.md", "example.mjs"]);
+  await other.write("docs/behavior.md", "Example value: 2 after handoff\n");
+  other.ok("tools/harness/run.mjs", "--plan", PLAN);
+  const report = JSON.parse(await other.read(".tmp/harness-report.json"));
+  assert.notEqual(report.changeFingerprint, first.changeFingerprint);
+  assert.equal(report.implementationBase, f.base);
+  assert.deepEqual(report.scopeFiles, ["docs/behavior.md", "example.mjs"]);
+  assert.match(JSON.parse(await other.read(".tmp/harness-diff.json")).patch, /value = 2/);
+  await other.write(".tmp/audit-result.json", JSON.stringify(createAudit(report)));
+  other.ok("tools/exec-plans/complete-plan.mjs", PLAN, "--harness", ".tmp/harness-report.json",
+    "--audit", ".tmp/audit-result.json", "--approve", report.changeFingerprint, "--commit-message", "Finish plan");
+  assert.equal(other.git("status", "--porcelain"), "");
+  assert.match(other.git("show", "HEAD:docs/behavior.md"), /after handoff/);
+  assert.match(await other.read(ARCHIVE), /Status: `done`/);
+});
+
+test("legacy checkpoint recovery compares against the first in-progress commit's parent", async t => {
+  const f = await createFixture(t);
+  await f.write(PLAN, planText("in-progress"));
+  await f.implement();
+  f.commit("Legacy checkpoint");
+  await f.write(PLAN, planText("in-progress", { ...CONTRACT, allowedPaths: ["**"] }));
+  const start = "tools/exec-plans/start-plan.mjs";
+  assert.match(f.fail(start, PLAN), /contract or acceptance criteria changed/);
+  await f.write(PLAN, planText("in-progress"));
+  assert.match(f.ok(start, PLAN), new RegExp(f.base));
+});
+
+test("explicit WIP reconciliation rejects unrelated committed work", async t => {
+  const f = await createFixture(t);
+  const start = "tools/exec-plans/start-plan.mjs";
+  f.ok(start, PLAN);
+  await f.implement();
+  f.commit("WIP");
+  f.ok(start, PLAN, "--resume-wip");
+  await f.write("unrelated.txt", "unrelated");
+  f.commit("Unrelated");
+  assert.match(f.fail(start, PLAN, "--resume-wip"), /outside the approved scope/);
+});
+
 test("resume rejects unapproved contract changes", async (t) => {
   const fixture = await createFixture(t);
   fixture.ok("tools/exec-plans/start-plan.mjs", PLAN);
@@ -238,7 +292,9 @@ test('proof is bound to the failing assertion, unchanged tests, passing logs and
   f.fail(run, '--plan',PLAN);
   assert.match(await f.read('.tmp/harness-report.json'),/Stale regression/);
   await f.write('check.mjs',check);
-  f.ok(start, PLAN);
+  f.commit('WIP with failing assertion evidence');
+  f.ok(start, PLAN, '--resume-wip');
+  assert.match(f.fail(run, ...proofArgs), /before implementation/);
   f.ok(run, '--plan', PLAN);
   const report = JSON.parse(await f.read('.tmp/harness-report.json'));
   const complete = 'tools/exec-plans/complete-plan.mjs';

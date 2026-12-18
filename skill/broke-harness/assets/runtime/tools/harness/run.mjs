@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   computeChangeFingerprint,
-  getChangedFiles,
+  getChangedFiles, planChanges,
   getHeadRevision,
   assertSafeRepoPath,
 } from "./change-state.mjs";
@@ -41,9 +41,8 @@ async function main() {
     const repoRoot = await getRepoRoot();
     process.chdir(repoRoot);
 
-    const changedFiles = await getChangedFiles(repoRoot, options.base);
+    let changedFiles = await getChangedFiles(repoRoot, options.base);
     const headRevision = await getHeadRevision(repoRoot);
-    const changeFingerprint = await computeChangeFingerprint(repoRoot, changedFiles);
     const diagnosticDir = path.join(
       REPORT_DIR,
       "harness",
@@ -62,6 +61,8 @@ async function main() {
     const historical = options.ci && planStatus === "done" && contract.coverage === undefined;
     if (!historical) validateCoverage(contract, acceptanceCriteria);
     const state = options.base ? null : await checkPlanState(repoRoot, planPath, headRevision, contract, acceptanceCriteria);
+    if (state) changedFiles = await planChanges(repoRoot, state, changedFiles);
+    const changeFingerprint = await computeChangeFingerprint(repoRoot, changedFiles);
     if (options.reproduce) {
       if (planStatus !== 'in-progress' || !state) throw new Error('Reproduction requires a started local plan');
       const proof = await reproduce(repoRoot, state, diagnosticDir, runVerification);
@@ -109,7 +110,7 @@ async function main() {
     }
 
     const worktreeChanged = async () =>
-      await computeChangeFingerprint(repoRoot, await getChangedFiles(repoRoot, options.base)) !== changeFingerprint ||
+      await computeChangeFingerprint(repoRoot, await planChanges(repoRoot, state, await getChangedFiles(repoRoot, options.base))) !== changeFingerprint ||
       await getHeadRevision(repoRoot) !== headRevision;
     let verificationResults;
     const verificationStart = Date.now();
@@ -151,6 +152,7 @@ async function main() {
       baseRef: options.base ?? null,
       ci: options.ci,
       headRevision,
+      implementationBase: state?.implementationBase,
       changedFiles,
       changeFingerprint,
       scopeFiles,
@@ -171,7 +173,7 @@ async function main() {
 
     await assertSafeRepoPath(repoRoot, REPORT_DIR);
     await mkdir(REPORT_DIR, { recursive: true });
-    const patch = await runProcess('git', ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', options.base ? `${options.base}...HEAD` : 'HEAD', '--', ...scopeFiles]);
+    const patch = await runProcess('git', ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', options.base ? `${options.base}...HEAD` : state?.implementationBase ?? 'HEAD', '--', ...scopeFiles]);
     const untracked = [];
     if (!options.base) {
       const others = await runProcess('git', ['ls-files', '--others', '--exclude-standard', '-z']);

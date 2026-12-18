@@ -4,7 +4,9 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { getChangedFiles, getHeadRevision, assertSafeRepoPath } from "../harness/change-state.mjs";
+import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+import { runProcess, planChanges, getChangedFiles, getHeadRevision, assertSafeRepoPath } from "../harness/change-state.mjs";
 import {
   matchesGlob,
   parseAcceptanceCriteria,
@@ -24,8 +26,9 @@ const repoRoot = path.resolve(path.dirname(scriptPath), "..", "..");
 
 async function main() {
   const planArg = process.argv[2];
-  if (!planArg || process.argv.length !== 3) {
-    throw new Error("Usage: node tools/exec-plans/start-plan.mjs <plan-path>");
+  const resumeWip = process.argv.length === 4 && process.argv[3] === '--resume-wip';
+  if (!planArg || (!resumeWip && process.argv.length !== 3)) {
+    throw new Error("Usage: node tools/exec-plans/start-plan.mjs <plan-path> [--resume-wip]");
   }
 
   const { absolutePath, relativePath } = resolveRepoPath(planArg);
@@ -46,6 +49,7 @@ async function main() {
     );
   }
 
+  if (resumeWip && currentStatus !== 'in-progress') throw new Error('WIP resume requires an in-progress plan');
   const contract = parseHarnessContract(planText);
   validateContract(contract, relativePath);
   const criteria = parseAcceptanceCriteria(planText);
@@ -62,26 +66,84 @@ async function main() {
   }
   const headRevision = await getHeadRevision(repoRoot);
   if (currentStatus === "in-progress") {
-    let state = await checkPlanState(repoRoot, relativePath, headRevision, contract, criteria);
-    if (!state) {
-      // Adopt older in-progress plans only after all pending paths pass scope checks.
-      state = await writePlanState(repoRoot, relativePath, headRevision, contract, criteria);
-      console.log(`Adopted a start record for older in-progress plan ${relativePath} after pending-path validation.`);
+    let state = await checkPlanState(repoRoot, relativePath, headRevision, contract, criteria, resumeWip);
+    if (!state || state.headRevision !== headRevision) {
+      const marker = readMarker(planText, relativePath, contract, criteria);
+      const base = await checkpointBase(relativePath, headRevision, contract, criteria, marker);
+      if (state || resumeWip) {
+        if (!base || (state && base !== (state.implementationBase ?? state.headRevision)))
+          throw new Error('WIP history does not match the original plan baseline.');
+        if (state) await runProcess('git', ['merge-base', '--is-ancestor', state.headRevision, headRevision], repoRoot);
+      }
+      if (base) {
+        const files = await planChanges(repoRoot, { implementationBase: base });
+        const outside = files.filter(file => file !== relativePath && !contract.allowedPaths.some(p => matchesGlob(file, p)));
+        if (outside.length) throw new Error('WIP changes outside the approved scope: ' + outside.join(', '));
+        console.log('Resuming committed work from ' + base + '. Review the full diff and refresh local evidence.');
+      }
+      state = await writePlanState(repoRoot, relativePath, headRevision, contract, criteria, base, state ?? marker);
     }
     await record(repoRoot, state, { kind: 'resumed' });
     console.log(`Plan resumed: ${relativePath}; ${changedFiles.length} scoped pending files. Rerun verification and any required audit before completion.`);
     return;
   }
 
-  const updatedText = planText.replace(
+  // A re-approved plan gets a new execution identity.
+  const updatedText = planText.replace(/^<!-- broke-start .* -->\r?$/gm, "").replace(
     /^(- Status:\s*`)[^`]+(`\s*)$/m,
     "$1in-progress$2",
   );
 
   const state = await writePlanState(repoRoot, relativePath, headRevision, contract, criteria);
-  await writeFile(absolutePath, updatedText, "utf8");
+  const marker = [headRevision, state.executionId, state.startedAt, contractHash(relativePath, contract, criteria)];
+  await writeFile(absolutePath, updatedText.trimEnd() + "\n\n<!-- broke-start " + marker.join(" ") + " -->\n", "utf8");
   await record(repoRoot, state, { kind: 'started' });
   console.log(`Plan status updated: approved -> in-progress (${relativePath})`);
+}
+
+function contractHash(file, contract, criteria) {
+  const canonical = JSON.stringify([file, contract, criteria], (_, value) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value);
+  return createHash('sha256').update(canonical).digest('hex');
+}
+
+function readMarker(text, file, contract, criteria) {
+  const markers = text.split(/\r?\n/).filter(line => line.startsWith('<!-- broke-start '));
+  if (!markers.length) return;
+  const match = markers[0].match(/^<!-- broke-start ([a-f0-9]{40}|[a-f0-9]{64}) ([a-f0-9-]{36}) (\S+) ([a-f0-9]{64}) -->$/);
+  if (markers.length !== 1 || !match || !Number.isFinite(Date.parse(match[3])) ||
+      match[4] !== contractHash(file, contract, criteria))
+    throw new Error('Invalid plan start record or changed contract or acceptance criteria.');
+  return { base: match[1], executionId: match[2], startedAt: match[3] };
+}
+
+// Walk the uninterrupted in-progress history. A plan may have been untracked at start.
+async function checkpointBase(file, head, contract, criteria, marker) {
+  const git = async (...args) => (await runProcess('git', ['--literal-pathspecs', ...args], repoRoot)).stdout;
+  let revision = head;
+  let base;
+  while ((await git('ls-tree', '-z', revision, '--', file)).length) {
+    const text = await git('show', revision + ':' + file);
+    const status = parsePlanStatus(text);
+    if (status !== 'in-progress' && !base) break;
+    if (status === 'in-progress' && !isDeepStrictEqual(marker, readMarker(text, file, contract, criteria)))
+      throw new Error('WIP start record changed. Reconcile the original plan.');
+    if ((status === 'in-progress' || status === 'approved') &&
+        (!isDeepStrictEqual(parseHarnessContract(text), contract) ||
+         !isDeepStrictEqual(parseAcceptanceCriteria(text), criteria)))
+      throw new Error('WIP contract or acceptance criteria changed. Reconcile the approved plan.');
+    if (status !== 'in-progress') break;
+    const commit = (await git('log', '-1', '--first-parent', '--format=%P', revision, '--', file)).trim();
+    if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commit))
+      throw new Error('Cannot determine WIP baseline. Fetch full history and reconcile merge commits.');
+    base = revision = commit;
+  }
+  if (marker && marker.base !== (base ?? head))
+    throw new Error('WIP history does not match the pinned starting revision. Fetch the original history.');
+  if (base && (await git('diff', '--name-only', base, '--', 'broke-harness.config.json')).trim())
+    throw new Error('Harness configuration changed since starting.');
+  return base;
 }
 
 function resolveRepoPath(targetPath) {

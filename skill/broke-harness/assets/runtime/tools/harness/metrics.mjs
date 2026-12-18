@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertSafeRepoPath, computeChangeFingerprint, getChangedFiles, getHeadRevision } from './change-state.mjs';
+import { assertSafeRepoPath, computeChangeFingerprint, planChanges, getHeadRevision } from './change-state.mjs';
 import { parseAcceptanceCriteria, parseHarnessContract, parsePlanStatus } from './run.mjs';
 import { checkPlanState } from '../exec-plans/plan-state.mjs';
 import { metrics, record, recordAudit, fixEvent, history } from './execution.mjs';
@@ -27,7 +27,7 @@ async function main([flag, plan, action, ...extra]) {
   }
   const report = JSON.parse(await read('.tmp/harness-report.json'));
   if (report.planPath !== plan || report.headRevision !== head || state.executionId !== report.executionId ||
-      report.ci || report.baseRef || report.changeFingerprint !== await computeChangeFingerprint(root, await getChangedFiles(root)))
+      report.ci || report.baseRef || report.changeFingerprint !== await computeChangeFingerprint(root, await planChanges(root, state)))
     throw new Error('Current local harness report required');
   if (action === '--audit' || report.status === 'PASS') {
     const audit = JSON.parse(await read('.tmp/audit-result.json'));

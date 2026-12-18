@@ -72,11 +72,39 @@ Omit --config for the default portable harness. For tailored docs or full bootst
 6. Review the evidence and proposed message. A separate approval authorizes the gate, archival and a scoped local commit. The agent reports its hash and message.
 7. Invoke /update-docs explicitly when docs need cleanup, correction or reorganization.
 
+## Continue on another device
+
+1. Leave the plan `in-progress`. Record what is done, remaining work, attempts used and unresolved feedback in the plan. Keep the `broke-start` comment intact. Commit the active plan together with the first scoped WIP changes and push it yourself. Keep unrelated commits off this branch.
+2. Pull the same history on the other device. Run `/start-plan --plan docs/exec-plans/active/<file>.md` as usual. If that device already pinned an earlier HEAD, confirm the handoff and run `node tools/exec-plans/start-plan.mjs docs/exec-plans/active/<file>.md --resume-wip` before continuing. No reset or squash is needed.
+3. Check the printed starting revision. Review the full diff in `.tmp/harness-diff.json` after verification. The final approved commit includes only remaining edits and archival.
+
+The helper checks the plan history, scope and configuration against the original baseline. For older plans without a marker, confirm that the parent of the first in-progress commit is the intended baseline. Fetch missing history or reconcile ambiguous history before proceeding.
+
+Local evidence stays private. For automated pre-fix proof, securely transfer the matching `.tmp/harness/proofs/` JSON and its referenced failure logs at their original relative paths. Preserve the matching `.tmp/harness/executions/` journal for attempt history. Older plans also need the original `.tmp/exec-plans/` start record to reuse proof. Never commit these files. Stop if required proof is missing or stale. Rerun verification and applicable reviews on the receiving device.
+
 Portable mode installs command skills under .agents/skills/ and canonical instructions under .broke-harness/commands/. Native slash discovery depends on the host. The host needs independent read-only audit and fixer delegation only for steps that use those roles. OpenCode is an explicit optional adapter, with namespaced roles and policy hooks. Other runtime-specific adapters and live-provider compatibility are not certified.
 
 Use `/commit [--plan <path>]` to commit staged changes locally outside an in-progress plan. The subject uses the plan's type and a concise summary, such as `fix/Preserve task order`.
 
-### Fix attempts
+## OpenCode agent settings
+
+Set the default model and per-agent options in `opencode.jsonc`. OpenCode resolves omitted settings. For example, replace the model identifiers below with ones available in your environment.
+
+```jsonc
+{
+  "model": "provider/default-model",
+  "agent": {
+    "broke-audit": { "model": "provider/review-model", "steps": 100 },
+    "broke-implement": { "temperature": 0.2, "steps": 150 }
+  }
+}
+```
+
+The other default names are `broke-plan`, `broke-fix`, `broke-orchestrator` and `broke-docs`. The harness supplies role instructions, modes and permissions. The auditor remains read-only and shell-free.
+
+Before upgrading, move any model and tuning settings you want to keep from `broke-harness.config.json` into OpenCode. Combine provider and model as `provider/model`. The update preview shows which legacy fields will be removed. The installer leaves your OpenCode files untouched.
+
+## Fix attempts
 
 Set `policy.maxCombinedFixAttempts` in the install configuration to an integer from 5 through 8. A value of 5 disables extensions. The default of 8 permits up to three additional fixes, one at a time. Upgrading a legacy fixed limit of 3 or 5 adopts this default. Finish active plans before upgrading because their configuration is pinned.
 

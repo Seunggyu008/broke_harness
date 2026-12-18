@@ -30,7 +30,7 @@ export async function doctor(root, { tests = false } = {}) {
   }
   if (config.runtime === 'opencode') {
     const overlay = JSON.parse(await readOptional(root, '.broke-harness/opencode.json'));
-    if (json(overlay) !== json(renderAgents(config))) errors.push('Role overlay does not match resolved policy/models');
+    if (json(overlay) !== json(renderAgents(config))) errors.push('Role overlay does not match resolved role policy');
     const audit = overlay.agent?.[config.roles.audit.agent];
     if (audit?.mode !== 'subagent' || audit.permission?.['*'] !== 'deny' || audit.permission?.bash || audit.permission?.task || audit.permission?.edit) errors.push('Unsafe audit permissions');
     try {

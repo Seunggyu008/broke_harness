@@ -3,7 +3,7 @@ import path from 'node:path';
 import { authorize, roleFor, persistAuditPayload, persistAuditReceipt } from '../../.broke-harness/adapters/opencode/policy.mjs';
 import { resolveConfiguration } from '../../.broke-harness/lib/configuration.mjs';
 import { safePath, json } from '../../.broke-harness/lib/safe-files.mjs';
-import { AUDIT_EVENT_TYPES, createAuditCoordinator, sameAgentIdentity, toV2Agent } from '../../.broke-harness/adapters/opencode/v2.mjs';
+import { AUDIT_EVENT_TYPES, createAuditCoordinator, compatibleAgentSettings, sameAgentIdentity, toV2Agent } from '../../.broke-harness/adapters/opencode/v2.mjs';
 
 async function load(root) {
   const config = resolveConfiguration(JSON.parse(await readFile(await safePath(root, 'broke-harness.config.json'), 'utf8')));
@@ -41,19 +41,8 @@ export default {
           agent.description = target.description;
           agent.mode = target.mode;
           agent.system = target.system;
-          agent.steps = target.steps;
-          agent.model = target.model;
           agent.permissions = target.permissions;
         });
-      }
-    });
-
-    await ctx.session.hook('context', (event) => {
-      const role = roleFor(config, event.agent);
-      if (!role || !config.roles[role]) return;
-      const selected = config.roles[role];
-      if (event.model.providerID !== selected.provider || event.model.id !== selected.model) {
-        throw new Error('Selected role model unavailable or overridden; no silent fallback');
       }
     });
 
@@ -110,17 +99,12 @@ export default {
       config: async (effective) => {
         effective.agent ??= {};
         for (const [name, definition] of Object.entries(overlay.agent ?? {})) {
-          if (effective.agent[name] && JSON.stringify(effective.agent[name]) !== JSON.stringify(definition)) throw new Error('Existing agent conflicts with harness role: ' + name);
-          effective.agent[name] = definition;
+          if (effective.agent[name] && !compatibleAgentSettings(effective.agent[name], definition)) throw new Error('Existing agent conflicts with harness role: ' + name);
+          effective.agent[name] = { ...effective.agent[name], ...definition };
         }
       },
       'chat.params': async (input) => {
         agents.set(input.sessionID, input.agent);
-        const role = roleFor(config, input.agent);
-        if (role && config.roles[role]) {
-          const selected = config.roles[role];
-          if (input.model.providerID !== selected.provider || input.model.id !== selected.model) throw new Error('Selected role model unavailable or overridden; no silent fallback');
-        }
       },
       'tool.execute.before': async (input, output) => {
         const agent = agents.get(input.sessionID);

@@ -80,7 +80,7 @@ export async function render(config, profile) {
     const role = file.endsWith('write-plan.md') ? 'plan' : file.endsWith('start-plan-audit.md') ? 'audit' : 'implement';
     const selected = config.roles[role];
     const agent = file.endsWith('/start-plan.md') || file.endsWith('/commit.md') ? 'broke-orchestrator' : file.endsWith('/update-docs.md') ? 'broke-docs' : selected.agent;
-    let next = text.replace(/^agent: .*$/m, `agent: ${agent}`).replace(/^model: .*$/m, `model: ${selected.provider}/${selected.model}`);
+    let next = text.replace(/^agent: .*$/m, `agent: ${agent}`);
     next = next.replaceAll('`audit-pro`', `\`${config.roles.audit.agent}\``).replaceAll('`fix-pro`', `\`${config.roles.fix.agent}\``);
     next = next.replaceAll('the configured implement agent', `\`${config.roles.implement.agent}\``);
     next = next.replaceAll('Read `docs/INDEX.md`.', 'Read the existing documentation index when present.').replaceAll('Read `AGENTS.md`', 'Read the existing `AGENTS.md` (or `AGENT.md`) when present');

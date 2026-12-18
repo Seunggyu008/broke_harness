@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { lstat, readFile, unlink, writeFile } from "node:fs/promises";
+import { mkdir, lstat, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -8,7 +8,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import {
   computeChangeFingerprint,
-  getChangedFiles,
+  getChangedFiles, planChanges,
   getHeadRevision,
   assertSafeRepoPath,
   runProcess,
@@ -62,7 +62,7 @@ export async function main(argv = process.argv.slice(2)) {
     );
   }
 
-  const changedFiles = await getChangedFiles(repoRoot);
+  const pendingFiles = await getChangedFiles(repoRoot);
   const currentHeadRevision = await getHeadRevision(repoRoot);
   const contract = parseHarnessContract(planText);
   const state = await checkPlanState(
@@ -72,6 +72,7 @@ export async function main(argv = process.argv.slice(2)) {
     contract,
     parseAcceptanceCriteria(planText),
   );
+  const changedFiles = await planChanges(repoRoot, state, pendingFiles);
   const currentChangeFingerprint = await computeChangeFingerprint(
     repoRoot,
     changedFiles,
@@ -119,6 +120,7 @@ export async function main(argv = process.argv.slice(2)) {
   );
 
   try {
+    await mkdir(path.dirname(archivePlan.absolutePath), { recursive: true });
     await writeFile(archivePlan.absolutePath, updatedText, {
       encoding: "utf8",
       flag: "wx",
@@ -134,7 +136,7 @@ export async function main(argv = process.argv.slice(2)) {
   let gitResult = "No Git mutations were performed.";
   if (options.commitMessage) {
     const commitFiles = [...new Set([
-      ...changedFiles.filter(file => file !== plan.relativePath),
+      ...pendingFiles.filter(file => file !== plan.relativePath),
       ...(planInHead ? [plan.relativePath] : []),
       archivePlan.relativePath,
     ])];

@@ -62,7 +62,19 @@ Execution, verification, correction reservations and completion are recorded aut
 
 ## Deterministic helpers
 
-Installation can precede Git. Before starting a real plan, the user initializes Git and commits the scaffold/harness as a clean baseline. Approved completion with --commit-message stages and commits plan changes. Outside an in-progress plan, `/commit [--plan <path>]` commits already staged changes with a subject such as `refactor/Simplify task storage`. Starting approved work permits only the selected plan as an uncommitted file; resume permits scoped pending changes and rejects baseline/contract drift. Keep implementation uncommitted until archival so the complete diff remains visible. An earlier commit during execution needs explicit baseline reconciliation.
+Installation can precede Git. Before starting a real plan, the user initializes Git and commits the scaffold/harness as a clean baseline. Approved completion with --commit-message stages and commits plan changes. Outside an in-progress plan, `/commit [--plan <path>]` commits already staged changes with a subject such as `refactor/Simplify task storage`. Starting approved work permits only the selected plan as an uncommitted file; resume permits scoped pending changes and rejects baseline/contract drift. The agent leaves implementation uncommitted until completion approval. Users can checkpoint work for a device handoff as described below.
+
+## Continue on another device
+
+1. Leave the plan `in-progress`. Record what is done, remaining work, attempts used and unresolved feedback in the plan. Keep the `broke-start` comment intact. Commit the active plan together with the first scoped WIP changes and push it yourself. Keep unrelated commits off this branch.
+2. Pull the same history on the other device. Run `/start-plan --plan docs/exec-plans/active/<file>.md` as usual. If that device already pinned an earlier HEAD, confirm the handoff and run `node tools/exec-plans/start-plan.mjs docs/exec-plans/active/<file>.md --resume-wip` before continuing. No reset or squash is needed.
+3. Check the printed starting revision. Review the full diff in `.tmp/harness-diff.json` after verification. The final approved commit includes only remaining edits and archival.
+
+The helper checks the plan history, scope and configuration against the original baseline. For older plans without a marker, confirm that the parent of the first in-progress commit is the intended baseline. Fetch missing history or reconcile ambiguous history before proceeding.
+
+Local evidence stays private. For automated pre-fix proof, securely transfer the matching `.tmp/harness/proofs/` JSON and its referenced failure logs at their original relative paths. Preserve the matching `.tmp/harness/executions/` journal for attempt history. Older plans also need the original `.tmp/exec-plans/` start record to reuse proof. Never commit these files. Stop if required proof is missing or stale. Rerun verification and applicable reviews on the receiving device.
+
+## Lifecycle commands
 
 ```text
 node tools/exec-plans/start-plan.mjs docs/exec-plans/active/<file>.md

@@ -24,6 +24,16 @@ export async function getChangedFiles(repoRoot, baseRef = null) {
   );
 }
 
+// Include the net implementation since the approved baseline, even after a WIP commit.
+export async function planChanges(root, state, pending) {
+  pending ??= await getChangedFiles(root);
+  if (!state?.implementationBase) return pending;
+  const base = state.implementationBase;
+  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(base)) throw new Error('Invalid implementation baseline');
+  const diff = await runProcess('git', ['diff', '--no-renames', '--name-only', '-z', base, '--'], root);
+  return uniqueNormalizedPaths([diff.stdout, ...pending].join("\0"));
+}
+
 export async function getHeadRevision(repoRoot) {
   const result = await runProcess("git", ["rev-parse", "HEAD"], repoRoot);
   return result.stdout.trim();

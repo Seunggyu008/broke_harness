@@ -6,7 +6,7 @@ const directory = '.tmp/harness/executions';
 const digest = value => createHash('sha256').update(value).digest('hex');
 
 export function executionKey(state) {
-  return digest(JSON.stringify([state.planPath, state.headRevision, state.startedAt, state.executionId]));
+  return digest(JSON.stringify([state.planPath, state.implementationBase ?? state.headRevision, state.startedAt, state.executionId]));
 }
 
 export async function record(root, state, event) {

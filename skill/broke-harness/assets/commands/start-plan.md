@@ -17,6 +17,8 @@ Check host capabilities for the selected workflow. Light work can run in one por
 
 Require approved or in-progress status. Run `node tools/exec-plans/start-plan.mjs <plan-path>` before edits. Confirm the printed workflow, objective, allowedPaths, criteria, verification and alternative checks. Stop for a rejected baseline, conflicting instructions or scope changes. Preserve pending work. On resume inspect prior evidence and outstanding feedback, then refresh verification and applicable reviews before completion.
 
+For a user-created Git handoff, follow docs/exec-plans/README.md. A fresh checkout automatically recovers the baseline. If a local record pins an earlier HEAD, use `node tools/exec-plans/start-plan.mjs <plan-path> --resume-wip` only for a confirmed handoff. Inspect the printed baseline and include committed work in review. Preserve prior fix counts and outstanding feedback. Never push, reset, or commit a checkpoint on the user's behalf.
+
 ## Implement and verify
 
 For each automated regression entry write only the listed tests first, then run `node tools/harness/run.mjs --plan <plan-path> --reproduce`. Confirm the intended failure before application edits. Reuse valid proof on resume. Never reset work to recover missing proof or edit the captured test. Stop for reconciliation if evidence is stale. Expected reproduction failures cost no fix attempts. Skip reproduction without automated entries.
