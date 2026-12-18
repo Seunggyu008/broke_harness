@@ -72,6 +72,16 @@ Omit --config for the default portable harness. For tailored docs or full bootst
 6. Review the evidence and proposed message. A separate approval authorizes the gate, archival and a scoped local commit. The agent reports its hash and message.
 7. Invoke /update-docs explicitly when docs need cleanup, correction or reorganization.
 
+### Pausing and resuming
+
+Run `/start-plan --plan docs/exec-plans/active/<file>.md` again in any session. The helper reports the current stage and next action. For example, if verification passed and the required audit is missing, the agent starts with that audit. When all checks and reviews are complete, the agent asks for approval. Resume never archives or commits.
+
+The agent records pending decisions and review status locally. If the conversation is unavailable, you may need to supply feedback details again. An unrecorded review closure must be confirmed.
+
+Verification and audit results have no time limit. Keep the local `.tmp` files across pauses. Each verification gets a new ID, even for unchanged code. A rerun requires a new audit when review applies. Older reports without IDs require one new verification and any applicable review after upgrading.
+
+For portable audits the agent saves the review with the verification ID and runs `node tools/harness/metrics.mjs --plan <plan-path> --audit` before completion. OpenCode records the audit automatically.
+
 ## Continue on another device
 
 1. Leave the plan `in-progress`. Record what is done, remaining work, attempts used and unresolved feedback in the plan. Keep the `broke-start` comment intact. Commit the active plan together with the first scoped WIP changes and push it yourself. Keep unrelated commits off this branch.

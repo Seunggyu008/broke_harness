@@ -139,7 +139,7 @@ function backgroundAuditEvent({ parentSessionID = 'ses_parent', childID = 'ses_c
 test('completed background audit binds to the pending harness run and child session', async () => {
   const calls = [];
   const coordinator = createAuditCoordinator({ auditAgent: 'broke-audit', persist: async (args) => { calls.push(args); return { accepted: true }; } });
-  coordinator.begin('call_1', { parentSessionID: 'ses_parent', fingerprint: 'sha256:abc', generatedAt: '2026-12-14T00:00:00.000Z' });
+  coordinator.begin('call_1', { parentSessionID: 'ses_parent', fingerprint: 'sha256:abc', verificationId: 'run-1' });
   await coordinator.attach('call_1', 'ses_child');
 
   await coordinator.complete(backgroundAuditEvent({ parentSessionID: 'ses_other' }));
@@ -152,7 +152,7 @@ test('completed background audit binds to the pending harness run and child sess
   assert.equal(calls[0].taskID, 'ses_child');
   assert.equal(calls[0].parentSessionID, 'ses_parent');
   assert.equal(calls[0].pending.fingerprint, 'sha256:abc');
-  assert.equal(calls[0].pending.generatedAt, '2026-12-14T00:00:00.000Z');
+  assert.equal(calls[0].pending.verificationId, 'run-1');
   assert.equal(calls[0].text, '{"outcome":"blocked"}');
   assert.equal(coordinator.size(), 0);
 });
@@ -202,13 +202,13 @@ test('V2 path inputs reach the edit policy', async () => {
   }
 });
 
-test('audit completion writes a review state bound to the current harness report', async () => {
+test('audit completion rejects a different run with the same fingerprint', async () => {
   const root = await renderedWorkspace();
   try {
     await mkdir(path.join(root, '.tmp'), { recursive: true });
     const report = {
       changeFingerprint: 'sha256:abc',
-      generatedAt: '2026-12-14T00:00:00.000Z',
+      verificationId: 'run-1',
       planPath: 'docs/exec-plans/active/example.md',
       harnessContract: { allowedPaths: ['tools/harness/**'] },
     };
@@ -223,14 +223,12 @@ test('audit completion writes a review state bound to the current harness report
       feedbackAssessment: [],
       summary: 'fixable',
     };
-    const pending = { parentSessionID: 'ses_parent', childID: 'ses_child', fingerprint: report.changeFingerprint, generatedAt: report.generatedAt };
-    await persistAuditPayload(root, config, { taskID: 'ses_child', parentSessionID: 'ses_parent', text: JSON.stringify(audit), pending });
-
-    const state = JSON.parse(await readFile(path.join(root, '.tmp/broke-review-state.json'), 'utf8'));
-    assert.equal(state.taskID, 'ses_child');
-    assert.equal(state.parentSessionID, 'ses_parent');
-    assert.equal(state.fingerprint, report.changeFingerprint);
-    assert.equal(state.audit.outcome, 'fixable');
+    const pending = { parentSessionID: 'ses_parent', childID: 'ses_child', fingerprint: report.changeFingerprint, verificationId: report.verificationId };
+    await assert.rejects(
+      () => persistAuditPayload(root, config, { taskID: 'ses_child', parentSessionID: 'ses_parent', text: JSON.stringify(audit), pending: { ...pending, verificationId: 'earlier' } }),
+      /Harness changed/,
+    );
+    await assert.rejects(readFile(path.join(root, '.tmp/broke-review-state.json')), { code: 'ENOENT' });
 
     await assert.rejects(
       () => persistAuditPayload(root, config, { taskID: 'ses_child', parentSessionID: 'ses_parent', text: JSON.stringify(audit), pending: { ...pending, fingerprint: 'sha256:stale' } }),

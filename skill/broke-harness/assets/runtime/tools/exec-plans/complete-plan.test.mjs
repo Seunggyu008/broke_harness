@@ -11,7 +11,6 @@ const PLAN_PATH = "docs/exec-plans/active/example.md";
 const FINGERPRINT = "sha256:current";
 const HARNESS_TIME = "2026-07-28T10:00:00.000Z";
 const AUDIT_TIME = "2026-07-28T10:05:00.000Z";
-const NOW = Date.parse("2026-07-28T10:10:00.000Z");
 
 test("parseArgs leaves audit requirements to the pinned contract", () => {
   assert.deepEqual(
@@ -54,9 +53,9 @@ test('audited completion requires ordered acceptance criteria and fresh evidence
   const input = createValidationInput();
   input.harnessReport.acceptanceCriteria = [];
   assert.throws(() => validateCompletionArtifacts(input), /unique ordered AC IDs/);
-  const stale = createValidationInput();
-  stale.nowMs = Date.parse('2026-07-30T10:10:00.000Z');
-  assert.throws(() => validateCompletionArtifacts(stale), /freshness window/);
+  const legacy = createValidationInput();
+  delete legacy.harnessReport.verificationId;
+  assert.throws(() => validateCompletionArtifacts(legacy), /Rerun verification/);
 });
 
 test("getArchivePlanPath maps only direct active plans into the archive", () => {
@@ -120,14 +119,13 @@ test("validateCompletionArtifacts rejects an audit bound to another harness", ()
   );
 });
 
-test("validateCompletionArtifacts rejects artifacts older than 24 hours", () => {
+test('timestamps are diagnostic even across long pauses and clock changes', () => {
   const input = createValidationInput();
-  input.nowMs = Date.parse("2026-07-30T10:10:00.000Z");
-
-  assert.throws(
-    () => validateCompletionArtifacts(input),
-    /24-hour completion freshness window/,
-  );
+  input.auditResult.generatedAt = '2000-01-01T00:00:00Z';
+  assert.doesNotThrow(() => validateCompletionArtifacts(input));
+  delete input.harnessReport.generatedAt;
+  delete input.auditResult.generatedAt;
+  assert.doesNotThrow(() => validateCompletionArtifacts(input));
 });
 
 test("validateCompletionArtifacts rejects missing or unverified acceptance evidence", () => {
@@ -173,7 +171,10 @@ for (const [name, mutate, message] of [
     input.harnessReport.acceptanceCriteria.push({ id: "AC-1", text: "Another" });
     input.auditResult.acceptanceEvidence.push({ ...input.auditResult.acceptanceEvidence[0] });
   }, /unique ordered AC/],
-  ["a mismatched harness run", (input) => { input.auditResult.harnessGeneratedAt = AUDIT_TIME; }, /different harness run/],
+  ["a different execution", input => { input.auditResult.executionId = 'other'; }, /different harness run/],
+  ["a missing audit identity", input => { delete input.auditResult.auditId; }, /audit sequence/],
+  ["an out-of-order audit", input => { input.auditResult.sequence = 1; }, /audit sequence/],
+  ["a mismatched harness run", (input) => { input.auditResult.verificationId = 'other'; }, /different harness run/],
 ]) {
   test(`validateCompletionArtifacts rejects ${name}`, () => {
     const input = createValidationInput();
@@ -204,7 +205,7 @@ function createValidationInput() {
       ],
       generatedAt: AUDIT_TIME,
       harnessChangeFingerprint: FINGERPRINT,
-      harnessGeneratedAt: HARNESS_TIME,
+      executionId: 'plan', verificationId: 'run', auditId: 'audit', sequence: 2,
       outcome: "clean",
       planPath: PLAN_PATH,
       mustFix: [],
@@ -224,6 +225,7 @@ function createValidationInput() {
       planStatus: "in-progress",
       changeFingerprint: FINGERPRINT,
       generatedAt: HARNESS_TIME,
+      executionId: 'plan', verificationId: 'run', sequence: 1,
       planPath: PLAN_PATH,
       status: "PASS",
       changedFiles: [PLAN_PATH, "example.txt"],
@@ -235,7 +237,6 @@ function createValidationInput() {
       issues: [],
       verification: [{ command: "node --test example.test.mjs", status: "PASS", exitCode: 0 }],
     },
-    nowMs: NOW,
     planPath: PLAN_PATH,
   };
 }

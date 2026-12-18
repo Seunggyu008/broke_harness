@@ -16,6 +16,59 @@ const CONTRACT = {
   requiresDocs: true,
 };
 
+const resume = f => JSON.parse(f.ok('tools/exec-plans/start-plan.mjs', PLAN).split('Resume state: ')[1]);
+
+test('resume derives the next action from local evidence and never infers review closure or approval', async t => {
+  const f = await createFixture(t, {...CONTRACT, risk:{level:'standard',reason:'Shared component'}});
+  const mark = flag => f.ok('tools/harness/metrics.mjs','--plan',PLAN,flag);
+  const run = () => f.ok('tools/harness/run.mjs','--plan',PLAN);
+  const expect = action => assert.equal(resume(f).nextAction, action);
+  f.ok('tools/exec-plans/start-plan.mjs',PLAN);
+  expect('inspect-implementation');
+  mark('--paused');
+  expect('owner-direction');
+  mark('--continued');
+  await f.implement();
+  run();
+  expect('audit');
+  const report = JSON.parse(await f.read('.tmp/harness-report.json'));
+  const audit = {...createAudit(report),riskEvidence:'Verified shared behavior'};
+  const save = data => f.write('.tmp/audit-result.json', JSON.stringify(data));
+  await save(audit);
+  expect('record-audit');
+  mark('--audit');
+  const saved = await f.read('.tmp/audit-result.json');
+  expect('request-completion-approval');
+  mark('--waiting');
+  expect('wait-for-external-review');
+  mark('--returned');
+  expect('assess-feedback');
+  mark('--disputed');
+  expect('resolve-feedback');
+  mark('--returned');
+  mark('--review-closed');
+  expect('request-completion-approval');
+  assert.equal(await f.read('.tmp/audit-result.json'), saved);
+  assert.match(await f.read(PLAN), /in-progress/);
+  await save({...audit,outcome:'blocked'});
+  mark('--audit');
+  expect('resolve-audit-blocker');
+  await save(JSON.parse(saved));
+  expect('recover-audit');
+  await save(audit);
+  mark('--audit');
+  expect('wait-for-external-review');
+  await f.write('example.mjs','export const value = 3;\n');
+  const changed = resume(f);
+  assert.equal(changed.implementationChanged, true);
+  assert.equal(changed.nextAction, 'verify');
+  await f.implement();
+  run();
+  expect('audit');
+  await f.write('.tmp/harness-report.json','{');
+  expect('inspect-evidence');
+});
+
 test("start, interrupted resume, harness, completion, and archived-plan CI work together", async (t) => {
   const fixture = await createFixture(t);
   fixture.ok("tools/exec-plans/start-plan.mjs", PLAN);
@@ -35,6 +88,7 @@ test("start, interrupted resume, harness, completion, and archived-plan CI work 
   assert.match(await fixture.read(PLAN), /Status: `in-progress`/);
 
   await fixture.write(".tmp/audit-result.json", JSON.stringify(audit));
+  fixture.ok('tools/harness/metrics.mjs','--plan',PLAN,'--audit');
   assert.match(fixture.fail("tools/exec-plans/complete-plan.mjs", ...args), /Explicit owner completion approval required/);
   args.push('--approve', report.changeFingerprint);
   fixture.ok("tools/exec-plans/complete-plan.mjs", ...args);
@@ -135,6 +189,7 @@ test("fresh checkout resumes committed work, verifies the full diff and commits 
   assert.deepEqual(report.scopeFiles, ["docs/behavior.md", "example.mjs"]);
   assert.match(JSON.parse(await other.read(".tmp/harness-diff.json")).patch, /value = 2/);
   await other.write(".tmp/audit-result.json", JSON.stringify(createAudit(report)));
+  other.ok('tools/harness/metrics.mjs','--plan',PLAN,'--audit');
   other.ok("tools/exec-plans/complete-plan.mjs", PLAN, "--harness", ".tmp/harness-report.json",
     "--audit", ".tmp/audit-result.json", "--approve", report.changeFingerprint, "--commit-message", "Finish plan");
   assert.equal(other.git("status", "--porcelain"), "");
@@ -250,6 +305,7 @@ test("approval-gated completion commits only the scoped files and archival", asy
   fixture.ok("tools/harness/run.mjs", "--plan", PLAN);
   const report = JSON.parse(await fixture.read(".tmp/harness-report.json"));
   await fixture.write(".tmp/audit-result.json", JSON.stringify(createAudit(report)));
+  fixture.ok('tools/harness/metrics.mjs','--plan',PLAN,'--audit');
   const before = fixture.git("rev-parse", "HEAD").trim();
   const args = [PLAN, "--harness", ".tmp/harness-report.json", "--audit", ".tmp/audit-result.json"];
 
@@ -313,16 +369,18 @@ test('proof is bound to the failing assertion, unchanged tests, passing logs and
   assert.match(f.fail(complete,...args), /regressionEvidence/);
   audit.regressionEvidence = { 'AC-1':'Confirmed assertion for 1 vs 2, now passes.' };
   await save();
+  f.ok('tools/harness/metrics.mjs','--plan',PLAN,'--audit');
   const log = report.regressionProof.cases['AC-1'].stderrPath;
   const original = await f.read(log);
   await f.write(log, 'wrong value');
+  assert.equal(resume(f).nextAction, 'reconcile-proof');
   assert.match(f.fail(complete,...args), /Stale regression/);
   await f.write(log, original);
   f.ok(metrics,'--plan',PLAN,'--audit');
   f.ok(complete,...args);
   const result = JSON.parse(f.ok(metrics));
   assert.equal(result.completed,1);
-  assert.equal(result.resumes,1);
+  assert.equal(result.resumes,2);
   assert.equal(result.executions[0].audits,1);
   assert.equal(result.reproductions,1);
   assert.equal(result.byRisk.critical.verifications,2);
@@ -336,7 +394,9 @@ test('light fix uses only approved checks and completes without an audit after o
   f.ok('tools/exec-plans/start-plan.mjs',PLAN);
   await f.write('docs/behavior.md','Example value: 2');
   f.fail('tools/harness/run.mjs','--plan',PLAN);
+  assert.equal(resume(f).nextAction, 'fix');
   f.ok('tools/harness/metrics.mjs','--plan',PLAN,'--fix');
+  assert.equal(resume(f).nextAction, 'resume-fix');
   await f.implement();
   f.ok('tools/harness/run.mjs','--plan',PLAN);
   const report = JSON.parse(await f.read('.tmp/harness-report.json'));
@@ -369,10 +429,14 @@ test('light alternatives need current observations even without independent audi
   const report = JSON.parse(await f.read('.tmp/harness-report.json'));
   const args = ['tools/exec-plans/complete-plan.mjs',PLAN,'--harness','.tmp/harness-report.json','--approve',report.changeFingerprint];
   assert.match(f.fail(...args),/manual observations/);
-  const observations = {harnessGeneratedAt:report.generatedAt,harnessChangeFingerprint:report.changeFingerprint,evidence:{'AC-1':'Label shows 2 on display'}};
+  assert.equal(resume(f).nextAction, 'collect-observations');
+  const observations = {verificationId: report.verificationId,harnessChangeFingerprint:report.changeFingerprint,evidence:{'AC-1':'Label shows 2 on display'}};
   await f.write('.tmp/observations.json',JSON.stringify({...observations,harnessChangeFingerprint:'stale'}));
   assert.match(f.fail(...args),/manual observations/);
+  await f.write('.tmp/observations.json',JSON.stringify({...observations,verificationId:'earlier'}));
+  assert.match(f.fail(...args),/manual observations/);
   await f.write('.tmp/observations.json',JSON.stringify(observations));
+  assert.equal(resume(f).nextAction, 'request-completion-approval');
   f.ok(...args);
 });
 
@@ -391,7 +455,10 @@ test('standard fixes and opt-in light audits reject omitted evidence and forged 
     const args = ['tools/exec-plans/complete-plan.mjs',PLAN,'--harness','.tmp/harness-report.json','--approve',report.changeFingerprint];
     await f.write('.tmp/harness-report.json',JSON.stringify({...report,riskLevel:'light',workflow:{audit:false}}));
     assert.match(f.fail(...args),/requires --audit/);
+    assert.match(f.fail('tools/harness/metrics.mjs','--plan',PLAN,'--audit'),/Current verification/);
+    await f.write('.tmp/harness-report.json',JSON.stringify(report));
     await f.write('.tmp/audit-result.json',JSON.stringify({...createAudit(report),riskEvidence:'Checked boundary value'}));
+    f.ok('tools/harness/metrics.mjs','--plan',PLAN,'--audit');
     f.ok(...args,'--audit','.tmp/audit-result.json');
   }
 });
@@ -425,7 +492,7 @@ test('local metrics retain repeated failures across resume without copying diagn
   await f.write('docs/behavior.md','Example value: 2');
   f.fail(run,'--plan',PLAN);
   const report = JSON.parse(await f.read('.tmp/harness-report.json'));
-  const notes = { hypothesis:'Old value', approach:'Update value', uncertainty:'Caller contract', resumed:false, harnessGeneratedAt: report.generatedAt };
+  const notes = { hypothesis:'Old value', approach:'Update value', uncertainty:'Caller contract', resumed:false, verificationId: report.verificationId };
   await f.write('.tmp/fix-attempt.json',JSON.stringify({...notes, approach:'token=REDACTED'}));
   assert.match(f.fail(metrics,'--plan',PLAN,'--fix'),/sensitive/);
   await f.write('.tmp/fix-attempt.json',JSON.stringify(notes));
@@ -461,7 +528,7 @@ function createAudit(report) {
       criterionId: criterion.id, status: "verified", evidenceType: "automated", test: 1,
       evidence: "Fixture implementation and documentation inspected by the lifecycle test.",
     })),
-    generatedAt: new Date().toISOString(), harnessGeneratedAt: report.generatedAt,
+    generatedAt: new Date().toISOString(), verificationId: report.verificationId,
     harnessChangeFingerprint: report.changeFingerprint, planPath: report.planPath,
   };
 }
@@ -479,8 +546,8 @@ async function createFixture(t, contract = CONTRACT) {
     await mkdir(path.dirname(target), { recursive: true });
     await writeFile(target, content, "utf8");
   };
-  for (const file of ["tools/harness/run.mjs", "tools/harness/change-state.mjs", "tools/harness/execution.mjs", "tools/harness/fix-budget.mjs", "tools/harness/proof.mjs", "tools/harness/metrics.mjs",
-    "tools/exec-plans/start-plan.mjs", "tools/exec-plans/complete-plan.mjs", "tools/exec-plans/plan-state.mjs"]) {
+  for (const file of ["tools/harness/run.mjs", "tools/harness/change-state.mjs", "tools/harness/execution.mjs", "tools/harness/evidence.mjs", "tools/harness/fix-budget.mjs", "tools/harness/proof.mjs", "tools/harness/metrics.mjs",
+    "tools/exec-plans/start-plan.mjs", "tools/exec-plans/resume.mjs", "tools/exec-plans/complete-plan.mjs", "tools/exec-plans/plan-state.mjs"]) {
     await mkdir(path.dirname(path.join(repo, file)), { recursive: true });
     await copyFile(path.join(sourceRoot, file), path.join(repo, file));
   }

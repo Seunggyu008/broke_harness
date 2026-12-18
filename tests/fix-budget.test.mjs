@@ -8,8 +8,8 @@ const audit = (...findings) => ({ kind:'audit', findings, mustFix:0 });
 function decide(baselines, notes = {}, limit, count) {
   const current = baselines.at(-1);
   const fixes = baselines.slice(0,-1).map((baseline,i) =>
-    ({ baseline, fingerprint:'v'+i, generatedAt:i, hypothesis:'prior' }));
-  const event = { generatedAt:fixes.length, fingerprint:'new', resumed:false, ...notes };
+    ({ baseline, fingerprint:'v'+i, verificationId:i, hypothesis:'prior' }));
+  const event = { verificationId:fixes.length, fingerprint:'new', resumed:false, ...notes };
   checkBudget(fixes,event,current,limit,count);
   return event;
 }
@@ -32,7 +32,7 @@ test('stop recurring regressions, repeated failures and stale verification befor
   assert.throws(() => decide([fail(1),fail(2),fail(1)]), /Recurring regression/);
   assert.throws(() => decide([audit('a'),audit('a'),audit('a')]), /without new evidence/);
   assert.throws(() => decide([fail(1),fail(1),fail(1)], {resumed:true}), /fresh fixer/);
-  assert.throws(() => decide([fail(1),fail(2)], {generatedAt:0}), /Already recorded/);
+  assert.throws(() => decide([fail(1),fail(2)], {verificationId:0}), /Already recorded/);
 });
 
 test('a fresh diagnosis requires new evidence, a distinct hypothesis and a fresh fixer', () => {

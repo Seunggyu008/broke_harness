@@ -52,7 +52,7 @@ export default {
       await authorize({ root, config, role, tool: event.tool, args: event.input ?? {} });
       if (event.tool === 'subagent' && event.input?.agent === config.roles.audit.agent) {
         const report = JSON.parse(await readFile(await safePath(root, '.tmp/harness-report.json'), 'utf8'));
-        coordinator.begin(event.id, { parentSessionID: event.sessionID, fingerprint: report.changeFingerprint, generatedAt: report.generatedAt });
+        coordinator.begin(event.id, { parentSessionID: event.sessionID, fingerprint: report.changeFingerprint, verificationId: report.verificationId });
       }
     });
 
@@ -113,7 +113,7 @@ export default {
         await authorize({ root, config, role, tool: input.tool, args: output.args });
         if (input.tool === 'task' && output.args.subagent_type === config.roles.audit.agent) {
           const report = JSON.parse(await readFile(await safePath(root, '.tmp/harness-report.json'), 'utf8'));
-          pending.set(input.callID, { fingerprint: report.changeFingerprint, generatedAt: report.generatedAt });
+          pending.set(input.callID, { fingerprint: report.changeFingerprint, verificationId: report.verificationId });
         }
       },
       'tool.execute.after': async (input, output) => {

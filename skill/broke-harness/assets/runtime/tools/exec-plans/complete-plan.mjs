@@ -25,8 +25,8 @@ import { checkPlanState } from "./plan-state.mjs";
 
 import { record, recordAudit } from '../harness/execution.mjs';
 import { validateReview, checkProof, workflow, manualChecks, validateObservations } from '../harness/proof.mjs';
+import { validateRun, validateAuditRun, checkCurrent } from '../harness/evidence.mjs';
 
-const MAX_ARTIFACT_AGE_MS = 24 * 60 * 60 * 1000;
 const ACCEPTANCE_EVIDENCE_TYPES = new Set(["automated", "manual", "audit"]);
 const ACTIVE_PLAN_PREFIX = "docs/exec-plans/active/";
 const ARCHIVE_PLAN_PREFIX = "docs/exec-plans/archive/";
@@ -100,6 +100,8 @@ export async function main(argv = process.argv.slice(2)) {
     planText,
   });
 
+  const latest = await checkCurrent(repoRoot, state, harnessReport, auditResult);
+  if (!audit && latest.auditDigest) throw new Error('Supply the latest recorded audit with --audit.');
   await checkProof(repoRoot, state, harnessReport);
   if (options.approve !== currentChangeFingerprint) {
     throw new Error('Explicit owner completion approval required: pass --approve <current change fingerprint> only after approval in a separate user turn.');
@@ -250,7 +252,6 @@ export function validateCompletionArtifacts({
   currentChangeFingerprint,
   currentHeadRevision,
   harnessReport,
-  nowMs = Date.now(),
   planPath,
   planText,
 }) {
@@ -304,9 +305,7 @@ export function validateCompletionArtifacts({
     );
   }
 
-  const harnessGeneratedAt = parseTimestamp(harnessReport.generatedAt, 'Harness report');
-  const harnessAge = nowMs - harnessGeneratedAt;
-  if (harnessAge < 0 || harnessAge > MAX_ARTIFACT_AGE_MS) throw new Error('Harness report is outside the 24-hour completion freshness window.');
+  validateRun(harnessReport);
   if (!Array.isArray(harnessReport.acceptanceCriteria) || !harnessReport.acceptanceCriteria.length || harnessReport.acceptanceCriteria.some((item, index) => !item || item.id !== `AC-${index + 1}` || typeof item.text !== 'string' || !item.text.trim())) throw new Error('Harness acceptance criteria must contain unique ordered AC IDs and non-empty text.');
   if (auditResult === undefined && !workflow(harnessReport.harnessContract).audit) {
     validateCoverage(harnessReport.harnessContract, harnessReport.acceptanceCriteria);
@@ -357,26 +356,7 @@ export function validateCompletionArtifacts({
   validateAcceptanceEvidence(harnessReport, auditResult);
   validateReview(harnessReport, auditResult);
 
-  const auditGeneratedAt = parseTimestamp(auditResult.generatedAt, "Audit result");
-  const auditHarnessGeneratedAt = parseTimestamp(
-    auditResult.harnessGeneratedAt,
-    "Audit harness reference",
-  );
-
-  if (auditHarnessGeneratedAt !== harnessGeneratedAt) {
-    throw new Error(
-      "Audit result references a different harness run. Rerun the audit against the latest harness report.",
-    );
-  }
-
-  if (auditGeneratedAt < harnessGeneratedAt) {
-    throw new Error("Audit result predates the harness report.");
-  }
-
-  const auditAge = nowMs - auditGeneratedAt;
-  if (auditAge < 0 || auditAge > MAX_ARTIFACT_AGE_MS) {
-    throw new Error("Audit result is outside the 24-hour completion freshness window.");
-  }
+  validateAuditRun(harnessReport, auditResult);
 }
 
 export function validatePassingHarness(report) {
@@ -503,14 +483,6 @@ async function readJson(filePath, label) {
   } catch (error) {
     throw new Error(`${label} is not valid JSON: ${error.message}`);
   }
-}
-
-function parseTimestamp(value, label) {
-  const timestamp = Date.parse(value);
-  if (!Number.isFinite(timestamp)) {
-    throw new Error(`${label} is missing a valid generatedAt timestamp.`);
-  }
-  return timestamp;
 }
 
 function requireValue(flag, value) {

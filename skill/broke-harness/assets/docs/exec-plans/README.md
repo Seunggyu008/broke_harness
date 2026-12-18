@@ -33,7 +33,7 @@ allowedPaths is the sole edit scope; prose does not expand it. verify is the ord
 
 Every active plan needs a `coverage` object in the Harness Contract. Use each acceptance criterion ID exactly once. For example, with `"verify": ["node --check add.mjs", "node --test add.test.mjs"]`, use `"coverage": {"AC-1": {"test": 2}}`. Multiple criteria can reference the same command when it asserts each outcome. A syntax check alone cannot catch subtraction in an addition function.
 
-Where automation is unavailable or inapplicable, use a specific `reason` and alternative `check` instead of `test`. Verify the observation before completion. For unaudited light work with manual checks, save .tmp/observations.json with harnessGeneratedAt and harnessChangeFingerprint copied from the current report and evidence keyed by AC ID, such as `"evidence":{"AC-1":"The display showed 2 after reconnecting"}`. A missing required observation blocks completion. Separate optional runtime observations remain advisory. An audit must include the same one-based `test` number and `evidenceType` of `automated` for test-backed criteria. An exception requires `audit` or `manual` evidence with no test number.
+Where automation is unavailable or inapplicable, use a specific `reason` and alternative `check` instead of `test`. Verify the observation before completion. For unaudited light work with manual checks, save .tmp/observations.json with the report's verificationId and changeFingerprint (as harnessChangeFingerprint) and evidence keyed by AC ID, such as `"evidence":{"AC-1":"The display showed 2 after reconnecting"}`. A missing required observation blocks completion. Separate optional runtime observations remain advisory. An audit must include the same one-based `test` number and `evidenceType` of `automated` for test-backed criteria. An exception requires `audit` or `manual` evidence with no test number.
 
 The harness rejects common static commands as behavioral evidence. The implementer and any independent auditor inspect the actual assertions and their results, including custom scripts whose names cannot establish coverage.
 
@@ -74,6 +74,10 @@ The helper checks the plan history, scope and configuration against the original
 
 Local evidence stays private. For automated pre-fix proof, securely transfer the matching `.tmp/harness/proofs/` JSON and its referenced failure logs at their original relative paths. Preserve the matching `.tmp/harness/executions/` journal for attempt history. Older plans also need the original `.tmp/exec-plans/` start record to reuse proof. Never commit these files. Stop if required proof is missing or stale. Rerun verification and applicable reviews on the receiving device.
 
+## Resume a local plan
+
+Use the same `/start-plan --plan docs/exec-plans/active/<file>.md` command. The helper reports `nextAction` and the supporting reason. It checks the current files, verification, audit, proof and applicable review decisions. Missing implementation evidence calls for inspection. A recorded fix reservation remains spent. A pending decision or disputed feedback needs owner direction. Keep the local execution journal across sessions. Only explicit completion approval permits archival and commit.
+
 ## Lifecycle commands
 
 ```text
@@ -82,9 +86,13 @@ node tools/harness/run.mjs --plan docs/exec-plans/active/<file>.md
 node tools/exec-plans/complete-plan.mjs docs/exec-plans/active/<file>.md --harness .tmp/harness-report.json [--audit .tmp/audit-result.json] --approve <current-change-fingerprint> --commit-message "<implementation summary>"
 ```
 
-Omit the audit argument only on unaudited light plans. The harness writes .tmp/harness-report.json, .tmp/harness-summary.md, scoped diff evidence and command logs. Passing labels cannot override failed command details, scope divergence or missing docs. Completion rechecks the current plan, contract, HEAD, fingerprint, ordered results and 24-hour freshness. Changes invalidate evidence and require a new harness run, any applicable audit and approval. Comparison-only reports cannot complete a plan. If Git fails after archival, the helper reports that completion passed but the commit failed, preserving files and any staging. Resolve the cause and finish the scoped commit without rerunning archival; never claim a failed commit succeeded.
+For a portable audit, save the independent result to .tmp/audit-result.json with the reviewed report's planPath, verificationId and changeFingerprint (as harnessChangeFingerprint). Before completion run `node tools/harness/metrics.mjs --plan <plan-path> --audit` to assign the audit ID and sequence. OpenCode issues these automatically.
 
-When performed, the audit must have empty finding arrays, verified evidence for every criterion and the current harness run's timestamp and fingerprint. Record missing optional browser or device observations as residual uncertainty.
+Evidence has no time limit. Keep the local .tmp evidence files across pauses. Every local rerun replaces the verification ID, even on unchanged code. If the local record is missing or the report predates run IDs, rerun verification and any applicable review.
+
+Omit the audit argument only on unaudited light plans. The harness writes .tmp/harness-report.json, .tmp/harness-summary.md, scoped diff evidence and command logs. Passing labels cannot override failed command details, scope divergence or missing docs. Completion rechecks the current plan, contract, HEAD, fingerprint, ordered results and latest local evidence IDs. Changes invalidate evidence and require a new harness run, any applicable audit and approval. Comparison-only reports cannot complete a plan. If Git fails after archival, the helper reports that completion passed but the commit failed, preserving files and any staging. Resolve the cause and finish the scoped commit without rerunning archival; never claim a failed commit succeeded.
+
+When performed, the audit must have empty finding arrays, verified evidence for every criterion and the current harness run's verificationId and fingerprint. Record missing optional browser or device observations as residual uncertainty.
 
 /update-docs is separately user-invoked for maintained documentation cleanup. It does not rewrite execution-plan history or silently change approved contracts. Before archival, account for inbound links to the active plan within authorized scope.
 

@@ -26,7 +26,7 @@ const signature = s => JSON.stringify(s?.failed ?? s?.findings);
 export function checkBudget(fixes, event, current, limit = maximum, used = fixes.length) {
   if (!Number.isInteger(limit) || limit < standard || limit > maximum) throw new Error('Invalid fix limit, expected 5 through 8');
   if (used >= limit) throw new Error(`All ${limit} combined fix attempts exhausted; owner direction required`);
-  if (fixes.some(f => f.generatedAt === event.generatedAt)) throw new Error('Already recorded a fix for this verification. Rerun the harness.');
+  if (fixes.some(f => f.verificationId === event.verificationId)) throw new Error('Already recorded a fix for this verification. Rerun the harness.');
   const last = fixes.at(-1);
   const before = last?.baseline;
   const repeated = before && signature(before) === signature(current);
@@ -56,26 +56,36 @@ export function checkBudget(fixes, event, current, limit = maximum, used = fixes
   event.baseline = current;
 }
 
+// Resume inspects the same counter and reservations without spending an attempt.
+export async function fixStatus(root, state, report, events) {
+  const file = await assertSafeRepoPath(root, '.tmp/broke-fix-attempts.json');
+  let saved;
+  try { saved = JSON.parse(await readFile(file, 'utf8')); }
+  catch (error) { if (error.code !== 'ENOENT') throw error; }
+  events ??= await history(root, state);
+  const fixes = events.filter(e => e.kind === 'fix');
+  const audit = events.findLast(e => e.kind === 'audit' && e.verificationId === report.verificationId && e.fingerprint === report.changeFingerprint);
+  const { planPath, headRevision: head, executionId } = state;
+  const same = saved?.planPath === planPath && saved.head === head && (!saved.executionId || saved.executionId === executionId);
+  const used = Math.max(fixes.length, same ? saved.attempts : 0);
+  if (!Number.isSafeInteger(used)) throw new Error('Invalid saved fix count');
+  const reserved = (same && saved.verificationId === report.verificationId) ||
+    fixes.some(f => f.verificationId === report.verificationId);
+  return { fixes, audit, reserved, used };
+}
+
 export async function reserveFix(root, state, report, event, policy) {
-  if (report.executionId !== state.executionId || report.ci || report.baseRef || report.issues.length || report.scope.hasDivergence)
+  if (!report.verificationId || report.executionId !== state.executionId || report.ci || report.baseRef || report.issues.length || report.scope.hasDivergence)
     throw new Error('Fix requires current local verification without blocking issues');
   const lockPath = await assertSafeRepoPath(root, '.tmp/broke-fix.lock');
   const lock = await open(lockPath, 'wx').catch(() => { throw new Error('Concurrent fix delegation or stale lock; stop for owner inspection'); });
   try {
     const file = await assertSafeRepoPath(root, '.tmp/broke-fix-attempts.json');
-    let saved;
-    try { saved = JSON.parse(await readFile(file, 'utf8')); }
-    catch (error) { if (error.code !== 'ENOENT') throw error; }
-    const events = await history(root, state);
-    const fixes = events.filter(e => e.kind === 'fix');
-    const audit = events.findLast(e => e.kind === 'audit' && e.generatedAt === report.generatedAt && e.fingerprint === report.changeFingerprint);
+    const { fixes, audit, reserved, used } = await fixStatus(root, state, report);
     const { planPath, headRevision: head, executionId } = state;
-    const same = saved?.planPath === planPath && saved.head === head && (!saved.executionId || saved.executionId === executionId);
-    if (same && saved.generatedAt === report.generatedAt) throw new Error('Already recorded a fix for this verification. Rerun the harness.');
-    const used = Math.max(fixes.length, same ? saved.attempts : 0);
-    if (!Number.isSafeInteger(used)) throw new Error('Invalid saved fix count');
+    if (reserved) throw new Error('Already recorded a fix for this verification. Rerun the harness.');
     checkBudget(fixes, event, snapshot(report, audit), policy?.maxCombinedFixAttempts, used);
-    await writeFile(file, JSON.stringify({ planPath, head, executionId, attempts: event.attempt, generatedAt: report.generatedAt }));
+    await writeFile(file, JSON.stringify({ planPath, head, executionId, attempts: event.attempt, verificationId: report.verificationId }));
     await record(root, state, event);
     return { attempt: event.attempt, extensionReason: event.extensionReason };
   } finally {

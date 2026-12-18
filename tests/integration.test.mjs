@@ -50,7 +50,7 @@ async function snapshot(root) {
 function syntheticAudit(report) {
   return { outcome: 'clean', mustFix: [], shouldFix: [], acceptableRisk: [], feedbackAssessment: [], summary: 'Synthetic test fixture, no AI audit ran.',
     acceptanceEvidence: report.acceptanceCriteria.map(c => ({ criterionId: c.id, evidenceType: 'automated', test: 1, status: 'verified', evidence: 'Synthetic fixture validates artifact gates only.' })),
-    generatedAt: new Date().toISOString(), planPath: report.planPath, harnessGeneratedAt: report.generatedAt, harnessChangeFingerprint: report.changeFingerprint };
+    generatedAt: new Date().toISOString(), planPath: report.planPath, verificationId: report.verificationId, harnessChangeFingerprint: report.changeFingerprint };
 }
 
 test('preview is deterministic and non-mutating; approval binds to content; install is idempotent', async t => {
@@ -181,14 +181,16 @@ test('installed lifecycle enforces configured docs, scope, freshness, failure, f
   const diff = JSON.parse(await f.read('.tmp/harness-diff.json'));
   assert.match(diff.patch,/export const value = 2/);
   const args = [PLAN,'--harness','.tmp/harness-report.json','--audit','.tmp/audit-result.json'];
-  const audit = syntheticAudit(report);
+  let audit = syntheticAudit(report);
   await f.write('.tmp/audit-result.json',JSON.stringify(audit));
+  f.ok('tools/harness/metrics.mjs','--plan',PLAN,'--audit');
+  audit = JSON.parse(await f.read('.tmp/audit-result.json'));
   assert.match(f.fail('tools/exec-plans/complete-plan.mjs',...args), /Explicit owner completion approval/);
   assert.match(f.fail('tools/exec-plans/complete-plan.mjs',...args,'--approve','sha256:wrong'), /Explicit owner completion approval/);
   await f.write('.tmp/audit-result.json',JSON.stringify({...audit,harnessChangeFingerprint:'sha256:stale'}));
   assert.match(f.fail('tools/exec-plans/complete-plan.mjs',...args,'--approve',report.changeFingerprint), /Audit result is stale/);
   await f.write('.tmp/audit-result.json',JSON.stringify({...audit,generatedAt:'2000-01-01T00:00:00Z'}));
-  assert.match(f.fail('tools/exec-plans/complete-plan.mjs',...args,'--approve',report.changeFingerprint), /predates|freshness/);
+  assert.match(f.fail('tools/exec-plans/complete-plan.mjs',...args), /Explicit owner completion approval/);
   await f.write('.tmp/audit-result.json',JSON.stringify(audit));
   await f.write('src/main.mjs','export const value = 3;\n');
   assert.match(f.fail('tools/exec-plans/complete-plan.mjs',...args,'--approve',report.changeFingerprint), /contents do not match/);
@@ -204,6 +206,7 @@ test('installed lifecycle enforces configured docs, scope, freshness, failure, f
   f.ok('tools/harness/run.mjs','--plan',PLAN);
   report = JSON.parse(await f.read('.tmp/harness-report.json'));
   await f.write('.tmp/audit-result.json',JSON.stringify(syntheticAudit(report)));
+  f.ok('tools/harness/metrics.mjs','--plan',PLAN,'--audit');
   f.git('config','user.name','Fixture'); f.git('config','user.email','fixture@example.invalid');
   const head = f.git('rev-parse','HEAD');
   f.ok('tools/exec-plans/complete-plan.mjs',...args,'--approve',report.changeFingerprint,'--commit-message','feat: export documented value');
@@ -228,12 +231,12 @@ test('portable verification shares the configured fix budget across resume and a
   const metrics = 'tools/harness/metrics.mjs';
   start();
   for (let i = 1; i <= 7; i++) {
-    if (i === 6) start();
+    if (i === 6) assert.match(start().stdout, /"nextAction":"resume-fix"/);
     await f.write('src/main.mjs', 'export const value = ' + i + ';\n');
     await f.write('docs/API.md','Value: ' + i + '\n');
     (i <= 5 ? f.fail : f.ok)('tools/harness/run.mjs','--plan',PLAN);
     const report = JSON.parse(await f.read('.tmp/harness-report.json'));
-    const notes = {hypothesis:'Low value', approach:'Raise value', uncertainty:'Upper bound', resumed:i > 1, harnessGeneratedAt:report.generatedAt};
+    const notes = {hypothesis:'Low value', approach:'Raise value', uncertainty:'Upper bound', resumed:i > 1, verificationId: report.verificationId};
     await f.write('.tmp/fix-attempt.json',JSON.stringify(notes));
     const args = [metrics,'--plan',PLAN,'--fix'];
     if (i > 5) {
@@ -241,7 +244,10 @@ test('portable verification shares the configured fix budget across resume and a
       await f.write('.tmp/audit-result.json',JSON.stringify({...syntheticAudit(report), outcome:'fixable', mustFix}));
       f.ok(metrics,'--plan',PLAN,'--audit');
     }
-    if (i === 7) assert.match(f.fail(...args),/All 6 combined fix attempts/);
+    if (i === 7) {
+      assert.match(start().stdout, /"nextAction":"owner-direction"/);
+      assert.match(f.fail(...args),/All 6 combined fix attempts/);
+    }
     else {
       const result = JSON.parse(f.ok(...args).stdout);
       assert.equal(result.attempt,i);
@@ -253,7 +259,7 @@ test('portable verification shares the configured fix budget across resume and a
   assert.equal(totals.fixAttempts,6);
   assert.equal(totals.extendedAttempts,1);
   assert.equal(totals.extendedExecutions,1);
-  assert.equal(totals.resumes,1);
+  assert.equal(totals.resumes,2);
 });
 
 test('installed OpenCode enforces the approved correction and completion routes', async t => {
@@ -343,11 +349,16 @@ test('actual OpenCode plugin hook denies audit writes/shell/MCP/delegation and e
   const args = {subagent_type:config.roles.audit.agent,prompt:'Independent fixture audit',description:'fixture'};
   await hooks['tool.execute.before']({sessionID:'implement',tool:'write'},{args:{filePath:'src/main.mjs'}});
   await invoke('task',{subagent_type:config.roles.implement.agent});
+  const aged = JSON.parse(await f.read('.tmp/harness-report.json'));
+  aged.generatedAt = '2000-01-01T00:00:00Z';
+  await f.write('.tmp/harness-report.json', JSON.stringify(aged));
   await invoke('task',args,'audit-call');
   const report = JSON.parse(await f.read('.tmp/harness-report.json'));
   const result = { metadata:{sessionId:'fresh-child'},output:'<task id="fresh-child" state="completed">\n<task_result>\n' + JSON.stringify(syntheticAudit(report)) + '\n</task_result>\n</task>' };
   await hooks['tool.execute.after']({sessionID:'orchestrator',tool:'task',callID:'audit-call',args},result);
   const receipt = JSON.parse(await f.read('.tmp/broke-audit-receipt.json'));
+  const resumeAction = () => JSON.parse(f.ok('tools/exec-plans/start-plan.mjs', PLAN).stdout.split('Resume state: ')[1]).nextAction;
+  assert.equal(resumeAction(), 'persist-audit');
   const afterAudit = await metrics.metrics(f.root);
   assert.equal(afterAudit.firstAuditCleanRate,1);
   assert.equal(afterAudit.verifiedAfterFix,1);
@@ -365,6 +376,14 @@ test('actual OpenCode plugin hook denies audit writes/shell/MCP/delegation and e
   const confirmed = {point:'Confirmed in-scope finding',assessment:'confirmed',evidence:'The changed code demonstrates the finding'};
   const disputed = {point:'Unproven claim',assessment:'unverified',evidence:'No confirming evidence'};
   await auditResponse({...fixable,feedbackAssessment:[confirmed, disputed]},'feedback');
+  const review = JSON.parse(await f.read('.tmp/broke-review-state.json'));
+  assert.equal(review.taskID, 'child-feedback');
+  assert.equal(review.parentSessionID, 'orchestrator');
+  assert.equal(review.fingerprint, report.changeFingerprint);
+  assert.equal(review.verificationId, report.verificationId);
+  assert.equal(review.audit.outcome, 'fixable');
+  assert.equal(resumeAction(), 'resolve-feedback');
+  assert.ok(review.audit.sequence > JSON.parse(receipt.auditJSON).sequence);
   await assert.rejects(invoke('task',{subagent_type:config.roles.fix.agent}),/Entire external feedback batch paused/);
   await assert.rejects(invoke('bash',{command:completionCommand(report)}),/Entire external feedback batch paused/);
   assert.equal(await f.read('.tmp/audit-result.json'),receipt.auditJSON);
@@ -385,6 +404,7 @@ test('actual OpenCode plugin hook denies audit writes/shell/MCP/delegation and e
     const mustFix = Array.from({ length: 10 - attempt }, (_, i) => ({...fixable.mustFix[0], id:'F-' + i}));
     await auditResponse({...syntheticAudit(current), outcome:'fixable', mustFix, feedbackAssessment:[confirmed]},'confirmed-' + attempt);
     await assert.rejects(invoke('bash',{command:completionCommand(current)}),/Complete the latest independent audit/);
+    if (attempt === 2) assert.equal(resumeAction(), 'fix');
     if (attempt <= 8) {
       await invoke('task',fix);
       await assert.rejects(invoke('task',fix),/Already recorded/);

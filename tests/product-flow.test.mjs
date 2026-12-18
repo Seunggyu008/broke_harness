@@ -90,11 +90,12 @@ async function writeSyntheticAudit(f, report) {
     outcome:'clean', mustFix:[], shouldFix:[], acceptableRisk:[], feedbackAssessment:[],
     summary:'Synthetic completion fixture audit.',
     planPath:report.planPath, generatedAt:report.generatedAt,
-    harnessGeneratedAt:report.generatedAt, harnessChangeFingerprint:report.changeFingerprint,
+    verificationId: report.verificationId, harnessChangeFingerprint:report.changeFingerprint,
     acceptanceEvidence:report.acceptanceCriteria.map(({id}) => ({
       criterionId:id, evidenceType:'automated', test:1, status:'verified', evidence:'Fixture verification passed.',
     })),
   }));
+  f.ok('tools/harness/metrics.mjs','--plan',PLAN,'--audit');
 }
 
 test('a docs-only folder is new, exposes actual source contents, and installs harness-only without Git', async t => {
@@ -326,13 +327,30 @@ test('completion requires a current clean audit and explicit approval', async t 
   await f.write('src/main.mjs','export const tasks = ["Changed after review"];\n');
   assert.match(f.run('tools/exec-plans/complete-plan.mjs',...args,'--approve',report.changeFingerprint).stderr,/contents do not match/);
   await f.write('src/main.mjs','export const tasks = ["Done"];\n');
-  const stale = {...report,generatedAt:'2000-01-01T00:00:00Z'};
-  await f.write('.tmp/harness-report.json',JSON.stringify(stale));
-  assert.match(f.run('tools/exec-plans/complete-plan.mjs',...args,'--approve',report.changeFingerprint).stderr,/freshness/);
+  const firstAudit = JSON.parse(await f.read('.tmp/audit-result.json'));
+  const aged = {...report,generatedAt:'2000-01-01T00:00:00Z'};
+  await f.write('.tmp/harness-report.json',JSON.stringify(aged));
+  assert.match(f.run('tools/exec-plans/complete-plan.mjs',...args).stderr,/Explicit owner completion approval/);
   f.ok('tools/harness/run.mjs','--plan',PLAN); report = JSON.parse(await f.read('.tmp/harness-report.json'));
   const head = f.git('rev-parse','HEAD');
   assert.match(f.run('tools/exec-plans/complete-plan.mjs',...args,'--approve',report.changeFingerprint).stderr,/different harness run/);
+  assert.notEqual(report.verificationId, aged.verificationId);
+  assert.equal(report.executionId, aged.executionId);
+  assert.ok(report.sequence > firstAudit.sequence);
+  await f.write('.tmp/harness-report.json',JSON.stringify(aged));
+  assert.match(f.run('tools/exec-plans/complete-plan.mjs',...args,'--approve',report.changeFingerprint).stderr,/Current verification/);
+  await f.write('.tmp/harness-report.json',JSON.stringify(report));
   await writeSyntheticAudit(f, report);
+  const replaced = await f.read('.tmp/audit-result.json');
+  await writeSyntheticAudit(f, report);
+  const latest = JSON.parse(await f.read('.tmp/audit-result.json'));
+  assert.notEqual(latest.auditId, JSON.parse(replaced).auditId);
+  assert.ok(latest.sequence > JSON.parse(replaced).sequence);
+  await f.write('.tmp/audit-result.json', replaced);
+  assert.match(f.run('tools/exec-plans/complete-plan.mjs',...args,'--approve',report.changeFingerprint).stderr,/latest recorded audit/);
+  await f.write('.tmp/audit-result.json',JSON.stringify({...latest,generatedAt:aged.generatedAt}));
+  await f.write('.tmp/harness-report.json',JSON.stringify({...report,generatedAt:aged.generatedAt}));
+  assert.match(f.ok('tools/exec-plans/start-plan.mjs',PLAN).stdout, /"nextAction":"wait-for-external-review"/);
   f.ok('tools/exec-plans/complete-plan.mjs',...args,'--approve',report.changeFingerprint);
   assert.match(await f.read('docs/exec-plans/archive/task.md'),/Status: `done`/);
   await assert.rejects(lstat(path.join(f.root,PLAN)), {code:'ENOENT'});
@@ -439,8 +457,8 @@ test('commit mode preserves HEAD, index and active plan when completion approval
   assert.match(f.run('tools/exec-plans/complete-plan.mjs',...args,'--approve','wrong').stderr,/Explicit owner completion approval/);
   await f.write('.tmp/harness-report.json',JSON.stringify({...f.report,status:'FAIL'}));
   assert.match(f.run('tools/exec-plans/complete-plan.mjs',...args,'--approve',f.report.changeFingerprint).stderr,/passing harness/);
-  await f.write('.tmp/harness-report.json',JSON.stringify({...f.report,generatedAt:'2000-01-01T00:00:00Z'}));
-  assert.match(f.run('tools/exec-plans/complete-plan.mjs',...args,'--approve',f.report.changeFingerprint).stderr,/freshness/);
+  await f.write('.tmp/harness-report.json',JSON.stringify({...f.report,verificationId:'other'}));
+  assert.match(f.run('tools/exec-plans/complete-plan.mjs',...args,'--approve',f.report.changeFingerprint).stderr,/different harness run/);
   await f.write('.tmp/harness-report.json',JSON.stringify(f.report));
   assert.equal(f.git('diff','--cached'),index);
   await f.write('src/main.mjs','export const tasks = ["unreviewed change"];\n');

@@ -30,7 +30,7 @@ export function manualChecks({ coverage, regression }) {
 export function validateObservations(report, observations) {
   const ids = manualChecks(report.harnessContract);
   if (!ids.length) return;
-  if (observations?.harnessGeneratedAt !== report.generatedAt ||
+  if (observations?.verificationId !== report.verificationId ||
       observations?.harnessChangeFingerprint !== report.changeFingerprint ||
       ids.some(id => !text(observations.evidence?.[id]))) {
     throw new Error('Current manual observations required in .tmp/observations.json for ' + ids.join(', '));

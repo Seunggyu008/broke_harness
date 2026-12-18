@@ -16,6 +16,7 @@ import {
 } from "./change-state.mjs";
 import { checkPlanState } from "../exec-plans/plan-state.mjs";
 
+import { issueVerification } from './evidence.mjs';
 import { record, verificationEvent } from './execution.mjs';
 import { validateExecution, reproduce, regressionProof, workflow } from './proof.mjs';
 
@@ -182,6 +183,7 @@ async function main() {
     }
     await writeFile(await assertSafeRepoPath(repoRoot, '.tmp/harness-diff.json'), JSON.stringify({ changeFingerprint, patch: patch.stdout, untracked }, null, 2) + '\n');
 
+    await issueVerification(repoRoot, state, report);
     await writeReport(report);
     await record(repoRoot, state, verificationEvent(report));
     printSummary(report);

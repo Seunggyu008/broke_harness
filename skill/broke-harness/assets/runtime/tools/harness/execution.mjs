@@ -19,8 +19,13 @@ export async function recordAudit(root, state, report, audit) {
   try {
     const event = auditEvent(report, audit);
     const latest = (await history(root, state)).findLast(e => e.kind === 'audit');
-    if (latest?.generatedAt !== event.generatedAt || latest?.auditId !== event.auditId) await append(root, state, event);
+    if (latest?.verificationId !== event.verificationId || latest?.auditId !== event.auditId) await append(root, state, event);
   } catch (error) { console.warn('Audit metrics unavailable:', error.message); }
+}
+
+// Review and owner decisions must be durable before the agent leaves a session.
+export async function recordDecision(root, state, event) {
+  await append(root, state, event);
 }
 
 async function append(root, state, event) {
@@ -37,7 +42,7 @@ async function append(root, state, event) {
 // No command text, output excerpts, prompts or reviewer feedback in the journal.
 export function verificationEvent(report) {
   return {
-    kind: 'verification', status: report.status, generatedAt: report.generatedAt,
+    kind: 'verification', sequence: report.sequence, status: report.status, verificationId: report.verificationId, generatedAt: report.generatedAt,
     fingerprint: report.changeFingerprint, issueCount: report.issues.length,
     wallMs: report.verificationWallMs,
     retryMs: report.retry?.reduce((total, result) => total + result.durationMs, 0),
@@ -51,17 +56,17 @@ export function auditEvent(report, audit) {
   // Ignore reordered findings and new task IDs or timestamps when comparing evidence.
   const explanations = findings.map(f => f.explanation?.trim()).filter(Boolean).sort();
   return {
-    kind: 'audit', generatedAt: report.generatedAt, fingerprint: report.changeFingerprint,
+    kind: 'audit', sequence: audit.sequence, verificationId: report.verificationId, generatedAt: report.generatedAt, fingerprint: report.changeFingerprint,
     evidenceDigest: explanations.length ? digest(JSON.stringify(explanations)) : undefined,
     outcome: audit.outcome, feedbackPoints: audit.feedbackAssessment.length,
     confirmedPoints: audit.feedbackAssessment.filter(p => p.assessment === 'confirmed').length,
     mustFix: audit.mustFix.length, shouldFix: audit.shouldFix.length,
-    findings: findings.map(f => /^[A-Za-z0-9_.-]{1,40}$/.test(f.id ?? '') ? f.id : 'unlabelled'), auditId: digest(JSON.stringify(audit)),
+    findings: findings.map(f => /^[A-Za-z0-9_.-]{1,40}$/.test(f.id ?? '') ? f.id : 'unlabelled'), auditId: audit.auditId,
   };
 }
 
 export function fixEvent(report, notes, resumed) {
-  const event = { kind: 'fix', generatedAt: report.generatedAt, fingerprint: report.changeFingerprint, resumed };
+  const event = { kind: 'fix', verificationId: report.verificationId, generatedAt: report.generatedAt, fingerprint: report.changeFingerprint, resumed };
   for (const key of ['hypothesis', 'approach', 'uncertainty', 'diagnosisEvidence']) {
     if (key === 'diagnosisEvidence' && notes[key] === undefined) continue;
     const value = notes[key]?.trim();
@@ -98,7 +103,7 @@ export function summarize(events) {
   const elapsedMs = lastTime - Date.parse(startedAt);
   for (const event of events) {
     if (event.kind === 'waiting') waitingSince ??= Date.parse(event.at);
-    if (waitingSince !== undefined && ['returned','completed','fix','verification'].includes(event.kind)) {
+    if (waitingSince !== undefined && ['returned','review-closed','disputed','completed','fix','verification'].includes(event.kind)) {
       reviewWaitMs += Date.parse(event.at) - waitingSince;
       waitingSince = undefined;
     }
@@ -122,7 +127,7 @@ export function summarize(events) {
     executionId: events[0].executionId, resumes: events.filter(e => e.kind === 'resumed').length,
     firstAuditClean: audits.length ? audits[0].outcome === 'clean' : null,
     repeatedFailures: attempts.filter(a => a.failedTests?.length && failures.some(f =>
-      f.generatedAt === a.generatedAt && f.commands?.some(c => a.failedTests.includes(c.test)))).length,
+      f.verificationId && f.verificationId === a.verificationId && f.commands?.some(c => a.failedTests.includes(c.test)))).length,
     plan, head, startedAt, risk, completedAt: completed?.at ?? null,
     elapsedMs, reviewWaitMs, elapsedExcludingReviewMs: elapsedMs - reviewWaitMs,
     tokenUsage: events.findLast(e => e.kind === 'usage')?.tokens ?? null,

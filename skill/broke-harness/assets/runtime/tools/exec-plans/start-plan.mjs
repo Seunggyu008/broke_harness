@@ -18,6 +18,7 @@ import {
 import { checkPlanState, writePlanState } from "./plan-state.mjs";
 
 import { workflow } from '../harness/proof.mjs';
+import { resolveResumeState } from './resume.mjs';
 import { record } from '../harness/execution.mjs';
 
 const EXECUTABLE_STATUSES = new Set(["approved", "in-progress"]);
@@ -83,8 +84,10 @@ async function main() {
       }
       state = await writePlanState(repoRoot, relativePath, headRevision, contract, criteria, base, state ?? marker);
     }
-    await record(repoRoot, state, { kind: 'resumed' });
-    console.log(`Plan resumed: ${relativePath}; ${changedFiles.length} scoped pending files. Rerun verification and any required audit before completion.`);
+    const resume = await resolveResumeState(repoRoot, state, planText);
+    await record(repoRoot, state, { kind: 'resumed', nextAction: resume.nextAction });
+    console.log(`Plan resumed: ${relativePath}; ${changedFiles.length} scoped pending files.`);
+    console.log('Resume state:', JSON.stringify(resume));
     return;
   }
 
