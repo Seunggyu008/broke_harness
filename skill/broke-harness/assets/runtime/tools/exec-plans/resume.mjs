@@ -82,6 +82,10 @@ export async function resolveResumeState(root, state, planText) {
       status.verification = 'failed';
       if (report.issues.length || report.scope.hasDivergence || !report.verification.some(v => v.status === 'FAIL'))
         return next('resolve-verification-issues', 'Inspect blocking issues in the harness report before corrections.');
+      if (latest.failure?.repeated?.length) {
+        status.repeatedChecks = latest.failure.repeated;
+        status.diagnosisRequired = true;
+      }
       return await correction();
     }
     if (report.status !== 'PASS') return next('verify', 'Unknown report status.');

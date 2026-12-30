@@ -6,6 +6,9 @@
     {
       "path": "../../../../../../ai-evals",
     },
+    {
+      "path": "../../../../../mePortfolio/mePortMobile",
+    },
   ],
   "settings": {},
 }

@@ -381,6 +381,16 @@ test('incremental verification skips unrelated checks on failure and requires a 
   const partial = await report();
   assert.deepEqual(partial.verification.map(v => v.status), ['PASS','FAIL','SKIP']);
   assert.equal(partial.status, 'FAIL');
+  const resumed = JSON.parse(f.ok('tools/exec-plans/start-plan.mjs', PLAN).stdout.split('Resume state: ')[1]);
+  assert.equal(resumed.diagnosisRequired, true);
+  assert.deepEqual(resumed.repeatedChecks, [2]);
+  // Switching to a full run or adding another affected check cannot restart the loop.
+  for (const extra of [[], ['--retry', '--affected', '3']]) {
+    const denied = f.run(...args, ...extra);
+    assert.equal(denied.status, 1);
+    assert.match(denied.stderr, /Check\(s\) 2 failed twice/);
+    assert.deepEqual(await report(), partial);
+  }
   await f.write('src/main.mjs','export const tasks = ["broken"];\n');
   assert.equal(f.run(...args,'--retry').status, 1);
   const regression = await report();
@@ -396,7 +406,45 @@ test('incremental verification skips unrelated checks on failure and requires a 
   const metrics = JSON.parse(f.ok('tools/harness/metrics.mjs').stdout);
   assert.ok(metrics.verificationWallMs > 0);
   assert.equal(metrics.executions[0].failedRuns, 3);
+  assert.deepEqual(metrics.executions[0].repeatedChecks, [2]);
+  assert.deepEqual(metrics.executions[0].inconsistentChecks, []);
   assert.match(f.run(...args,'--retry').stderr, /failed local verification/);
+});
+
+test('an environmental repair can recheck a stalled command without weakening the full pass', async t => {
+  const f = await folder(t);
+  const p = await preview(f.root, blueprint);
+  await apply(f.root, p.approval, blueprint);
+  f.git('init','-q');
+  f.commit();
+  const gate = `node -e "if (!require('node:fs').existsSync('.tmp/ready')) process.exit(1)"`;
+  const custom = {...contract, verify:[contract.verify[0], gate]};
+  await f.write(PLAN, plan.replace(JSON.stringify(contract), JSON.stringify(custom)));
+  f.ok('tools/exec-plans/start-plan.mjs', PLAN);
+  await f.write('docs/STORAGE.md','# Updated storage\n');
+  await f.write('src/main.mjs','export const tasks = ["ready"];\n');
+  const args = ['tools/harness/run.mjs','--plan',PLAN];
+  const report = async () => JSON.parse(await f.read('.tmp/harness-report.json'));
+  assert.equal(f.run(...args).status, 1);
+  const first = await report();
+  assert.equal(f.run(...args).status, 1);
+  const second = await report();
+  assert.match(f.run(...args,'--recheck',first.verificationId).stderr, /failed twice/);
+  assert.equal(f.run(...args,'--recheck',second.verificationId).status, 1);
+  const third = await report();
+  assert.notEqual(third.verificationId,second.verificationId);
+  await f.write('.tmp/ready', 'ok');
+  assert.match(f.run(...args,'--recheck',second.verificationId).stderr, /failed twice/);
+  f.ok(...args,'--retry','--recheck',third.verificationId);
+  const pass = await report();
+  assert.equal(pass.retry.length,1);
+  assert.deepEqual(pass.verification.map(v => v.status), ['PASS','PASS']);
+  const [m] = JSON.parse(f.ok('tools/harness/metrics.mjs').stdout).executions;
+  assert.equal(m.verifications,4);
+  assert.equal(m.failedVerificationWallMs, first.verificationWallMs + second.verificationWallMs + third.verificationWallMs);
+  assert.deepEqual(m.inconsistentChecks, [2]);
+  assert.deepEqual(m.repeatedChecks, [2]);
+  assert.match(f.run(...args,'--recheck',third.verificationId).stderr, /No matching stalled/);
 });
 
 async function readyToComplete(t, runtime, trackedPlan = false, stagedPlan = false) {

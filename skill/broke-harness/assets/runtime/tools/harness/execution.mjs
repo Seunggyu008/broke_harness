@@ -88,9 +88,33 @@ function parse(text) {
   return text.trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
 }
 
+// Compare command outcomes, never log contents. A suite can fail on different
+// individual tests even when the approved command and code are unchanged.
+function checkHistory(runs) {
+  const outcomes = new Map(), repeated = new Set(), inconsistent = new Set();
+  let previous;
+  for (const run of runs) {
+    if (run.fingerprint) {
+      for (const { test, status } of run.commands) {
+        if (status !== 'FAIL' && status !== 'PASS') continue;
+        const key = JSON.stringify([run.head, run.fingerprint, test]);
+        if (outcomes.has(key) && outcomes.get(key) !== status) inconsistent.add(test);
+        outcomes.set(key, status);
+        if (status === 'FAIL' && previous?.head === run.head && previous?.fingerprint === run.fingerprint &&
+            previous.commands.some(c => c.test === test && c.status === 'FAIL')) repeated.add(test);
+      }
+    }
+    previous = run;
+  }
+  const sorted = checks => [...checks].sort((a,b) => a - b);
+  return { repeatedChecks: sorted(repeated), inconsistentChecks: sorted(inconsistent) };
+}
+
 export function summarize(events) {
   const { plan, head, startedAt, risk } = events[0];
   const runs = events.filter(e => e.kind === 'verification');
+  const failed = runs.filter(r => r.status === 'FAIL');
+  const wallTime = (total, run) => total + (run.wallMs ?? run.commands.reduce((s,c) => s + c.durationMs, 0));
   const audits = events.filter(e => e.kind === 'audit');
   const completed = events.find(e => e.kind === 'completed');
   const failures = [];
@@ -134,9 +158,10 @@ export function summarize(events) {
     mustFix: audits.reduce((n,a) => n + a.mustFix, 0), shouldFix: audits.reduce((n,a) => n + a.shouldFix, 0),
     verifiedAfterFix: attempts.filter(a => a.result === 'PASS').length,
     verifications: runs.length, firstPass: runs.length ? runs[0].status === 'PASS' : null,
-    failedRuns: runs.filter(r => r.status === 'FAIL').length,
+    failedRuns: failed.length, failedVerificationWallMs: failed.reduce(wallTime, 0),
+    ...checkHistory(runs),
     verificationMs: runs.reduce((n,r) => n + (r.retryMs ?? 0) + r.commands.reduce((s,c) => s + c.durationMs, 0), 0),
-    verificationWallMs: runs.reduce((n,r) => n + (r.wallMs ?? r.commands.reduce((s,c) => s + c.durationMs, 0)), 0),
+    verificationWallMs: runs.reduce(wallTime, 0),
     reproductions: events.filter(e => e.kind === 'reproduce').length,
     audits: audits.length, findings: audits.reduce((n,a) => n + a.findings.length, 0),
     feedbackPoints: audits.reduce((n,a) => n + a.feedbackPoints, 0),
@@ -180,6 +205,7 @@ export async function metrics(root, plan) {
     firstPassRate: measured.length ? measured.filter(e => e.firstPass).length / measured.length : null,
     verificationMs: sum('verificationMs'), fixAttempts: sum('fixAttempts'), findings: sum('findings'),
     verificationWallMs: sum('verificationWallMs'),
+    failedVerificationWallMs: sum('failedVerificationWallMs'),
     confirmedPoints: sum('confirmedPoints'), executions,
   };
 }

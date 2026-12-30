@@ -16,7 +16,7 @@ import {
 } from "./change-state.mjs";
 import { checkPlanState } from "../exec-plans/plan-state.mjs";
 
-import { issueVerification } from './evidence.mjs';
+import { checkRerun, issueVerification } from './evidence.mjs';
 import { record, verificationEvent } from './execution.mjs';
 import { validateExecution, reproduce, regressionProof, workflow } from './proof.mjs';
 
@@ -113,6 +113,9 @@ async function main() {
     const worktreeChanged = async () =>
       await computeChangeFingerprint(repoRoot, await planChanges(repoRoot, state, await getChangedFiles(repoRoot, options.base))) !== changeFingerprint ||
       await getHeadRevision(repoRoot) !== headRevision;
+    if (!options.ci && !options.base) {
+      await checkRerun(repoRoot, state, changeFingerprint, options.recheck);
+    }
     let verificationResults;
     const verificationStart = Date.now();
     let retry;
@@ -208,6 +211,10 @@ function parseArgs(argv) {
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--retry') { options.retry = true; continue; }
+    if (arg === '--recheck') {
+      options.recheck = requireValue(arg, argv[++index]);
+      continue;
+    }
     if (arg === '--affected') {
       const list = requireValue(arg, argv[++index]);
       if (!/^[1-9]\d*(,[1-9]\d*)*$/.test(list)) throw new Error('--affected expects comma-separated check numbers');
@@ -240,6 +247,8 @@ function parseArgs(argv) {
   }
 
   if (options.affected && !options.retry) throw new Error('--affected requires --retry');
+  if (options.recheck && (!options.plan || options.base || options.ci || options.reproduce))
+    throw new Error('--recheck requires --plan and local verification only');
   if (options.retry && (!options.plan || options.base || options.ci || options.reproduce))
     throw new Error('--retry requires --plan and local verification only');
   if (options.reproduce && (options.base || !options.plan)) throw new Error('--reproduce requires --plan and local execution');
@@ -264,6 +273,7 @@ Options:
   --plan <path>  Explicit path to the execution plan.
   --retry        Recheck failures first, then run all checks on success.
   --affected 1,3 Include additional one-based checks in the retry.
+  --recheck <id> Recheck a stalled verification after diagnosis using its verification ID.
   --reproduce    Capture the approved pre-fix failure before implementation.
   --base <ref>   Compare against a base Git ref instead of local worktree changes.
   --ci           Validate an active executable or archived done plan against --base.

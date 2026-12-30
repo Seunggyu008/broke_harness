@@ -328,6 +328,11 @@ test('actual OpenCode plugin hook denies audit writes/shell/MCP/delegation and e
   const retry = 'node tools/harness/run.mjs --plan '+PLAN+' --retry';
   await invoke('bash',{command:retry});
   await invoke('shell',{command:retry+' --affected 1,3'});
+  const recheck = ' --recheck 12345678-1234-4234-8234-123456789abc';
+  await invoke('shell',{command:retry+' --affected 1,3'+recheck});
+  await invoke('shell',{command:'node tools/harness/run.mjs --plan '+PLAN+recheck});
+  await assert.rejects(invoke('shell',{command:retry+' --recheck invalid'}));
+  await assert.rejects(invoke('shell',{command:retry+recheck+' --ci'}));
   await assert.rejects(invoke('bash',{command:retry+' --affected 0'}));
   await assert.rejects(invoke('bash',{command:retry+' --affected 1 --base HEAD'}));
   await invoke('shell',{command:'node tools/harness/metrics.mjs --plan '+PLAN+' --history'});
