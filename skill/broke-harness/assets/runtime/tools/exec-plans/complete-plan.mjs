@@ -22,6 +22,7 @@ import {
   validateCoverage,
 } from "../harness/run.mjs";
 import { checkPlanState } from "./plan-state.mjs";
+import { checkPlanBranch, checkPublication, publishPlan } from "./plan-branch.mjs";
 
 import { record, recordAudit } from '../harness/execution.mjs';
 import { validateReview, checkProof, workflow, manualChecks, validateObservations } from '../harness/proof.mjs';
@@ -107,6 +108,15 @@ export async function main(argv = process.argv.slice(2)) {
     throw new Error('Explicit owner completion approval required: pass --approve <current change fingerprint> only after approval in a separate user turn.');
   }
 
+  if (options.commitMessage && state.planBranch) {
+    await checkPublication(repoRoot, state, planText);
+    // Remote access can take time. Recheck the approved checkout before archiving.
+    await checkPlanBranch(repoRoot, state.planBranch);
+    if (await getHeadRevision(repoRoot) !== currentHeadRevision ||
+        await computeChangeFingerprint(repoRoot, await planChanges(repoRoot, state)) !== currentChangeFingerprint)
+      throw new Error('Work changed during publication checks. Verify again before completing.');
+  }
+
   // HEAD determines whether archival must commit a deletion. A newly staged
   // plan must instead be removed from the index once its archive is written.
   const tracking = options.commitMessage ? await Promise.all([
@@ -137,6 +147,7 @@ export async function main(argv = process.argv.slice(2)) {
   await record(repoRoot, state, { kind: 'completed', fingerprint: currentChangeFingerprint });
   let gitResult = "No Git mutations were performed.";
   if (options.commitMessage) {
+    let revision;
     const commitFiles = [...new Set([
       ...pendingFiles.filter(file => file !== plan.relativePath),
       ...(planInHead ? [plan.relativePath] : []),
@@ -163,11 +174,14 @@ export async function main(argv = process.argv.slice(2)) {
         throw new Error("Completed files changed while staging; review and verify them before committing.");
       }
       // --only excludes unrelated index entries, including ones staged concurrently.
+      await checkPlanBranch(repoRoot, state.planBranch);
       await runProcess("git", ["--literal-pathspecs", "commit", "--only", "-m", options.commitMessage, "--", ...commitFiles], repoRoot);
-      gitResult = `Committed as ${await getHeadRevision(repoRoot)}: ${options.commitMessage}`;
+      revision = await getHeadRevision(repoRoot);
+      gitResult = `Committed as ${revision}: ${options.commitMessage}`;
     } catch (error) {
       throw new Error(`Completion gate passed and the plan is archived at ${archivePlan.relativePath}, but the Git commit failed: ${error.message} Files and any staging are preserved; inspect Git status and finish the scoped commit without rerunning the completion gate.`);
     }
+    if (state.planBranch) await publishPlan(repoRoot, state, revision);
   }
   console.log(
     `Plan status updated: in-progress -> done and archived to ${archivePlan.relativePath}; required evidence is fresh for ${currentChangeFingerprint}. ${gitResult}`,

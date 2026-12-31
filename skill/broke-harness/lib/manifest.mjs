@@ -8,7 +8,7 @@ import { resolveConfiguration } from './configuration.mjs';
 import { hash, json, readOptional, safePath, parseJSONC } from './safe-files.mjs';
 
 const manifestPath = '.broke-harness/manifest.json';
-export const version = '0.9.0';
+export const version = '0.10.0';
 
 function diff(file, before, after) {
   if (before === after) return '';
@@ -114,7 +114,7 @@ export async function preview(root, input, { update = false } = {}) {
       }
     }
   }
-  const result = { schemaVersion: 1, root, runtime: config.runtime, bootstrap: config.bootstrap, roles: config.roles, profile, conflicts, operations, preserved: ['AGENTS.md','AGENT.md','ARCHITECTURE.md','opencode.json','opencode.jsonc','.opencode/opencode.jsonc'], warnings: ['Project-specific generated files are editable after bootstrap; existing project files are never overwritten.', 'Establish a user-created clean committed baseline before starting the Git-based lifecycle. Final completion approval authorizes the gate, archival and a scoped local commit; Git initialization, branches and pushes remain with the user.', ...(config.runtime === 'opencode' ? [legacyRoles.length ? 'Move legacy model, provider, temperature and step settings to opencode.jsonc before applying. The harness drops these settings for ' + legacyRoles.join(', ') : 'OpenCode resolves agent settings from its own configuration.'] : ['Portable commands use the chosen agent\'s existing tools and permissions; no runtime sandbox or model is installed.'])] };
+  const result = { schemaVersion: 1, root, runtime: config.runtime, bootstrap: config.bootstrap, roles: config.roles, profile, conflicts, operations, preserved: ['AGENTS.md','AGENT.md','ARCHITECTURE.md','opencode.json','opencode.jsonc','.opencode/opencode.jsonc'], warnings: ['Project-specific generated files are editable after bootstrap; existing project files are never overwritten.', 'Establish a user-created clean committed baseline before starting the Git-based lifecycle. Final completion approval authorizes the gate, archival and a scoped local commit. Starting a plan on develop-agent creates a plan branch. Completion approval includes pushing that branch to origin, merging into develop-agent and pushing develop-agent. Other plans stay local.', ...(config.runtime === 'opencode' ? [legacyRoles.length ? 'Move legacy model, provider, temperature and step settings to opencode.jsonc before applying. The harness drops these settings for ' + legacyRoles.join(', ') : 'OpenCode resolves agent settings from its own configuration.'] : ['Portable commands use the chosen agent\'s existing tools and permissions; no runtime sandbox or model is installed.'])] };
   return { ...result, approval: hash(json({ ...result, update })) };
 }
 export async function apply(root, approved, input) {

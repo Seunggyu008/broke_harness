@@ -9,6 +9,16 @@ Read AGENT.md or AGENTS.md and ARCHITECTURE.md, then use docs/INDEX.md to select
 5. Review the evidence and proposed commit. Approve completion separately.
 6. Any unambiguous approval in a later message authorizes the completion gate and local commit. The helper validates current evidence, marks done, moves the plan locally to archive, then stages and commits only the approved changed files plus archival. The agent reports the archive path, commit hash and message. A failed gate leaves the work uncommitted. An explicit archive-only request omits --commit-message.
 
+## Plans on develop-agent
+
+Create and check out `develop-agent` yourself and configure `origin`. Keep local and remote `develop-agent` at the same starting commit. The first successful cycle can create the remote branch. Use a unique plan filename for each type. A branch collision or a changed central baseline requires reconciliation.
+
+Starting an approved plan on `develop-agent` creates and switches to `<type>/<plan-name>`. The helper uses the plan's `Type` (feature, fix or refactor) and the lowercase, hyphenated filename without the date and extension. For example, a feature in `2026-12-31-dca-next-date.md` runs on `feature/dca-next-date`. Resuming uses the same branch. Plans started elsewhere keep the existing local workflow.
+
+For a plan started on `develop-agent`, include both pushes and the merge in the completion approval. After the scoped commit, the helper pushes the plan branch to `origin`, switches to `develop-agent`, fast-forwards it to the approved commit, pushes it to `origin` and leaves it checked out. Both branches are retained. Archive-only completion skips publication.
+
+If publication fails after the commit, report the completed steps and commit hash. Inspect both branches and finish only the outstanding steps after resolving the cause. Never force-push, reset, repeat archival or create a second completion commit.
+
 ## Choosing the workflow
 
 | Approved risk | Verification | Pre-fix reproduction | Independent audit | Who fixes | External review |
@@ -71,7 +81,7 @@ Installation can precede Git. Before starting a real plan, the user initializes 
 ## Continue on another device
 
 1. Leave the plan `in-progress`. Record what is done, remaining work, attempts used and unresolved feedback in the plan. Keep the `broke-start` comment intact. Commit the active plan together with the first scoped WIP changes and push it yourself. Keep unrelated commits off this branch.
-2. Pull the same history on the other device. Run `/start-plan --plan docs/exec-plans/active/<file>.md` as usual. If that device already pinned an earlier HEAD, confirm the handoff and run `node tools/exec-plans/start-plan.mjs docs/exec-plans/active/<file>.md --resume-wip` before continuing. No reset or squash is needed.
+2. Pull the same history on the other device. For a managed branch, check out the exact plan branch and keep local `develop-agent` at the original baseline. Run `/start-plan --plan docs/exec-plans/active/<file>.md` as usual. If that device already pinned an earlier HEAD, confirm the handoff and run `node tools/exec-plans/start-plan.mjs docs/exec-plans/active/<file>.md --resume-wip` before continuing. No reset or squash is needed.
 3. Check the printed starting revision. Review the full diff in `.tmp/harness-diff.json` after verification. The final approved commit includes only remaining edits and archival.
 
 The helper checks the plan history, scope and configuration against the original baseline. For older plans without a marker, confirm that the parent of the first in-progress commit is the intended baseline. Fetch missing history or reconcile ambiguous history before proceeding.
@@ -94,7 +104,7 @@ For a portable audit, save the independent result to .tmp/audit-result.json with
 
 Evidence has no time limit. Keep the local .tmp evidence files across pauses. Every local rerun replaces the verification ID, even on unchanged code. If the local record is missing or the report predates run IDs, rerun verification and any applicable review.
 
-Omit the audit argument only on unaudited light plans. The harness writes .tmp/harness-report.json, .tmp/harness-summary.md, scoped diff evidence and command logs. Passing labels cannot override failed command details, scope divergence or missing docs. Completion rechecks the current plan, contract, HEAD, fingerprint, ordered results and latest local evidence IDs. Changes invalidate evidence and require a new harness run, any applicable audit and approval. Comparison-only reports cannot complete a plan. If Git fails after archival, the helper reports that completion passed but the commit failed, preserving files and any staging. Resolve the cause and finish the scoped commit without rerunning archival; never claim a failed commit succeeded.
+Omit the audit argument only on unaudited light plans. The harness writes .tmp/harness-report.json, .tmp/harness-summary.md, scoped diff evidence and command logs. Passing labels cannot override failed command details, scope divergence or missing docs. Completion rechecks the current plan, contract, HEAD, fingerprint, ordered results and latest local evidence IDs. Changes invalidate evidence and require a new harness run, any applicable audit and approval. Comparison-only reports cannot complete a plan. If the scoped commit fails after archival, the helper reports the failure and preserves files and any staging. Resolve the cause and finish the scoped commit without rerunning archival; never claim a failed commit succeeded.
 
 When performed, the audit must have empty finding arrays, verified evidence for every criterion and the current harness run's verificationId and fingerprint. Record missing optional browser or device observations as residual uncertainty.
 

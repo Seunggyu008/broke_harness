@@ -490,3 +490,154 @@ test('existing runtime role definitions conflict and core refuses symlinked evid
   assert.match(f.fail('tools/exec-plans/start-plan.mjs',PLAN),/Symlink boundary refused/);
   assert.deepEqual(await readdir(outside),[]);
 });
+
+const branchContract = { ...CONTRACT, risk: { level: 'light', reason: 'Local label' } };
+const branchPlan = type => '- Type: `' + type + '`\n' + planText('approved', branchContract).replaceAll('\r\n', '\n');
+const start = 'tools/exec-plans/start-plan.mjs';
+const complete = 'tools/exec-plans/complete-plan.mjs';
+
+async function branchFixture(t) {
+  const f = await fixture(t);
+  await install(f, { runtime: 'portable' });
+  f.git('config', 'user.name', 'Fixture');
+  f.git('config', 'user.email', 'fixture@example.invalid');
+  await f.write(PLAN, planText('approved', branchContract).replaceAll('\r\n', '\n'));
+  f.commit();
+  f.base = f.git('rev-parse', 'HEAD');
+  f.implement = async (value = 2) => {
+    await f.write('src/main.mjs', 'export const value = ' + value + ';\n');
+    await f.write('docs/API.md', 'Value: ' + value + '\n');
+  };
+  f.git('branch', '-m', 'develop-agent');
+  f.git('init', '--bare', '--quiet', '.tmp/origin.git');
+  f.git('remote', 'add', 'origin', '.tmp/origin.git');
+  f.git('push', '--quiet', 'origin', 'develop-agent');
+  f.current = () => f.git('branch', '--show-current').trim();
+  f.remote = name => f.git('ls-remote', '--heads', 'origin', 'refs/heads/' + name).split('\t')[0];
+  f.verify = async plan => {
+    f.ok('tools/harness/run.mjs', '--plan', plan);
+    const report = JSON.parse(await f.read('.tmp/harness-report.json'));
+    return [complete, plan, '--harness', '.tmp/harness-report.json', '--approve', report.changeFingerprint];
+  };
+  return f;
+}
+
+test('develop-agent starts, resumes, publishes and merges two consecutive plans', async t => {
+  const f = await branchFixture(t);
+  for (const [file, type, slug] of [['2026-12-31-DCA_next-date', 'feature', 'dca-next-date'],
+                                   ['remediate-visual-bug', 'fix', 'remediate-visual-bug']]) {
+    const plan = 'docs/exec-plans/active/' + file + '.md';
+    const branch = type + '/' + slug;
+    const base = f.git('rev-parse', 'HEAD').trim();
+    await f.write(plan, branchPlan(type));
+    f.ok(start, plan);
+    assert.equal(f.current(), branch);
+    assert.equal(f.git('rev-parse', 'HEAD').trim(), base);
+    await f.implement(type === 'feature' ? 2 : 3);
+    assert.match(f.ok(start, plan).stdout, /Plan resumed/);
+    const args = await f.verify(plan);
+    assert.match(f.fail(...args.slice(0, -2), '--commit-message', 'Too early'), /Explicit owner/);
+    assert.equal(f.remote(branch), '');
+    assert.equal(f.remote('develop-agent'), base);
+    f.ok(...args, '--commit-message', type + '/Finish ' + slug);
+    const head = f.git('rev-parse', 'HEAD').trim();
+    assert.equal(f.current(), 'develop-agent');
+    assert.notEqual(head, base);
+    assert.equal(f.remote(branch), head);
+    assert.equal(f.remote('develop-agent'), head);
+    assert.equal(f.git('status', '--porcelain'), '');
+    assert.match(await f.read(plan.replace('/active/', '/archive/')), /Status: `done`/);
+  }
+});
+
+test('develop-agent rejects invalid or colliding names and a different checkout at the same HEAD', async t => {
+  const f = await branchFixture(t);
+  assert.match(f.fail(start, PLAN), /Type/);
+  await f.write(PLAN, branchPlan('fix'));
+  f.git('branch', 'fix/demo');
+  assert.match(f.fail(start, PLAN), /already exists/);
+  assert.equal(f.current(), 'develop-agent');
+  assert.match(await f.read(PLAN), /Status: `approved`/);
+  await f.write(PLAN, branchPlan('refactor'));
+  f.ok(start, PLAN);
+  await f.implement();
+  const args = await f.verify(PLAN);
+  f.git('switch', '--quiet', 'develop-agent');
+  assert.match(f.fail(start, PLAN), /belongs to refactor\/demo/);
+  assert.match(f.fail(...args, '--commit-message', 'Wrong checkout'), /belongs to refactor\/demo/);
+  assert.match(await f.read(PLAN), /Status: `in-progress`/);
+  assert.equal(f.remote('refactor/demo'), '');
+});
+
+test('failed plan push preserves the approved commit and leaves develop-agent untouched', async t => {
+  const f = await branchFixture(t);
+  await f.write(PLAN, branchPlan('feature'));
+  f.ok(start, PLAN);
+  await f.implement();
+  const args = await f.verify(PLAN);
+  f.git('--git-dir=.tmp/origin.git', 'config', 'receive.hideRefs', 'refs/heads/feature/');
+  assert.match(f.fail(...args, '--commit-message', 'Finish example'), /archived and committed .*Failed to push feature\/demo/);
+  assert.equal(f.current(), 'feature/demo');
+  assert.equal(f.git('rev-parse', 'develop-agent').trim(), f.base);
+  assert.equal(f.remote('develop-agent'), f.base);
+  assert.match(await f.read(PLAN.replace('/active/', '/archive/')), /Status: `done`/);
+});
+
+test('archive-only completion on a plan branch does not publish or merge', async t => {
+  const f = await branchFixture(t);
+  await f.write(PLAN, branchPlan('feature'));
+  f.ok(start, PLAN);
+  await f.implement();
+  f.ok(...await f.verify(PLAN));
+  assert.equal(f.current(), 'feature/demo');
+  assert.equal(f.remote('feature/demo'), '');
+  assert.equal(f.remote('develop-agent'), f.base);
+  assert.equal(f.git('rev-parse', 'HEAD').trim(), f.base);
+});
+
+test('a published WIP checkpoint retains its plan branch through reconciliation', async t => {
+  const f = await branchFixture(t);
+  await f.write(PLAN, branchPlan('feature'));
+  f.ok(start, PLAN);
+  await f.implement();
+  f.commit();
+  f.git('push', '--quiet', 'origin', 'feature/demo');
+  assert.match(f.ok(start, PLAN, '--resume-wip').stdout, /Plan branch: feature\/demo/);
+  const args = await f.verify(PLAN);
+  f.ok(...args, '--commit-message', 'Finish after handoff');
+  assert.equal(f.current(), 'develop-agent');
+  assert.equal(f.remote('feature/demo'), f.git('rev-parse', 'HEAD'));
+  assert.equal(f.remote('develop-agent'), f.git('rev-parse', 'HEAD'));
+});
+
+test('remote drift blocks publication before archival', async t => {
+  const f = await branchFixture(t);
+  await f.write(PLAN, branchPlan('feature'));
+  f.ok(start, PLAN);
+  await f.implement();
+  const args = await f.verify(PLAN);
+  const other = f.git('commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'Other work');
+  f.git('push', '--quiet', 'origin', other + ':refs/heads/develop-agent');
+  assert.match(f.fail(...args, '--commit-message', 'Finish demo'), /origin\/develop-agent differs/);
+  assert.equal(f.current(), 'feature/demo');
+  assert.equal(f.remote('feature/demo'), '');
+  assert.equal(f.remote('develop-agent'), other);
+  assert.match(await f.read(PLAN), /Status: `in-progress`/);
+});
+
+test('main and develop stay local even with origin and develop-agent configured', async t => {
+  const f = await branchFixture(t);
+  for (const name of ['main', 'develop']) {
+    f.git('switch', '--quiet', '-c', name, 'develop-agent');
+    await f.write(PLAN, branchPlan('feature'));
+    f.ok(start, PLAN);
+    assert.equal(f.current(), name);
+    await f.implement();
+    f.ok(...await f.verify(PLAN), '--commit-message', 'Finish local demo');
+    assert.equal(f.current(), name);
+    assert.notEqual(f.git('rev-parse', 'HEAD'), f.base);
+    assert.equal(f.remote(name), '');
+    assert.equal(f.remote('feature/demo'), '');
+    assert.equal(f.remote('develop-agent'), f.base);
+  }
+});

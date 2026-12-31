@@ -1,8 +1,18 @@
-# broke-harness 0.9.0
+# broke-harness 0.10.0
 
 A project-aware skill that creates and upgrades a development harness. Initialization uses AGENT.md (or AGENTS.md) and ARCHITECTURE.md to tailor the harness and optionally scaffold a new project.
 
-## What changed in 0.9.0
+## Plans on develop-agent
+
+Create and check out `develop-agent` yourself and configure `origin`. Keep local and remote `develop-agent` at the same starting commit. The first successful cycle can create the remote branch. Use a unique plan filename for each type. A branch collision or a changed central baseline requires reconciliation.
+
+Starting an approved plan on `develop-agent` creates and switches to `<type>/<plan-name>`. The helper uses the plan's `Type` (feature, fix or refactor) and the lowercase, hyphenated filename without the date and extension. For example, a feature in `2026-12-31-dca-next-date.md` runs on `feature/dca-next-date`. Resuming uses the same branch. Plans started elsewhere keep the existing local workflow.
+
+For a plan started on `develop-agent`, include both pushes and the merge in the completion approval. After the scoped commit, the helper pushes the plan branch to `origin`, switches to `develop-agent`, fast-forwards it to the approved commit, pushes it to `origin` and leaves it checked out. Both branches are retained. Archive-only completion skips publication.
+
+If publication fails after the commit, report the completed steps and commit hash. Inspect both branches and finish only the outstanding steps after resolving the cause. Never force-push, reset, repeat archival or create a second completion commit.
+
+## Risk-based workflow
 
 | Approved risk | Verification | Pre-fix reproduction | Independent audit | Who fixes | External review |
 | --- | --- | --- | --- | --- | --- |
@@ -71,7 +81,7 @@ Omit --config for the default portable harness. For tailored docs or full bootst
 3. Run /start-plan --plan docs/exec-plans/active/<file>.md. The agent implements the plan, runs verification and follows the approved review requirements.
 4. Record each correction, rerun all approved checks and repeat applicable reviews.
 5. When external review applies, share feedback or confirm review is resolved. Disputed points pause the batch for your direction.
-6. Review the evidence and proposed message. A separate approval authorizes the gate, archival and a scoped local commit. The agent reports its hash and message.
+6. Review the evidence and proposed message. A separate approval authorizes the gate, archival and a scoped local commit. For plans started on `develop-agent`, that approval also covers the merge and both pushes. The agent reports the commit and publication status.
 7. Invoke /update-docs explicitly when docs need cleanup, correction or reorganization.
 
 ### Pausing and resuming

@@ -17,6 +17,8 @@ Check host capabilities for the selected workflow. Light work can run in one por
 
 Require approved or in-progress status. Run `node tools/exec-plans/start-plan.mjs <plan-path>` before edits. Confirm the printed workflow, objective, allowedPaths, criteria, verification and alternative checks. Stop for a rejected baseline, conflicting instructions or scope changes. Preserve pending work. On local resume inspect prior evidence and outstanding feedback. Reuse the latest passing verification and applicable reviews while the pinned execution, HEAD, plan and fingerprint still match. A pause alone never requires a rerun. Refresh missing or invalid evidence before completion.
 
+Starting an approved plan on `develop-agent` creates and switches to `<type>/<plan-name>`. The helper uses the plan's `Type` (feature, fix or refactor) and the lowercase, hyphenated filename without the date and extension. For example, a feature in `2026-12-31-dca-next-date.md` runs on `feature/dca-next-date`. Resuming uses the same branch. Plans started elsewhere keep the existing local workflow. Tell the user which branch the helper selected. Stop on a branch mismatch or collision.
+
 On resume, read the helper's `Resume state` JSON. Tell the user what remains valid, the next action and any blocker. Follow `nextAction` and `reason` instead of restarting from implementation. Keep the approved workflow and all completion checks.
 
 - For `inspect-implementation` inspect the diff and criteria before deciding what remains. For `verify` check changed work and run verification. Never recreate missing pre-fix proof over an implementation.
@@ -26,7 +28,7 @@ On resume, read the helper's `Resume state` JSON. Tell the user what remains val
 
 Use `node tools/harness/metrics.mjs --plan <plan-path> <flag>` for conversation decisions. Record `--paused` for a pending owner decision or declined completion, and `--continued` only after explicit direction to proceed. A routine session break needs no marker.
 
-For a user-created Git handoff, follow docs/exec-plans/README.md. A fresh checkout automatically recovers the baseline. If a local record pins an earlier HEAD, use `node tools/exec-plans/start-plan.mjs <plan-path> --resume-wip` only for a confirmed handoff. Inspect the printed baseline and include committed work in review. Preserve prior fix counts and outstanding feedback. Never push, reset, or commit a checkpoint on the user's behalf.
+For a user-created Git handoff, follow docs/exec-plans/README.md. A fresh checkout automatically recovers the baseline. If a local record pins an earlier HEAD, use `node tools/exec-plans/start-plan.mjs <plan-path> --resume-wip` only for a confirmed handoff. Inspect the printed baseline and include committed work in review. Preserve prior fix counts and outstanding feedback. Never reset, commit or push a WIP checkpoint on the user's behalf.
 
 ## Implement and verify
 
@@ -62,10 +64,12 @@ For pasted feedback, assess each point and proposed correction against current e
 
 ## Completion
 
-Share changed paths, criterion evidence, risks and any feedback resolution. Ask for explicit approval to run the gate, mark done, archive and commit with a proposed descriptive message. Wait for a later unambiguous reply. Review closure alone is insufficient. A decline leaves the plan active. Refresh stale verification and applicable audits before asking again. Changed work or new feedback requires reassessment.
+Share changed paths, criterion evidence, risks and any feedback resolution. Ask for explicit approval to run the gate, mark done, archive and commit with a proposed descriptive message. For a managed plan, name the plan branch and include pushing it to `origin`, merging into `develop-agent` and pushing `develop-agent` in the same question. Wait for a later unambiguous reply. Review closure alone is insufficient. A decline leaves the plan active. Refresh stale verification and applicable audits before asking again. Changed work or new feedback requires reassessment.
 
 ```text
 node tools/exec-plans/complete-plan.mjs <plan-path> --harness .tmp/harness-report.json [--audit .tmp/audit-result.json] --approve <report.changeFingerprint> --commit-message "<implementation summary>"
 ```
 
-Include the audit argument whenever audited. Omit it only for unaudited light work. Omit --commit-message only for an explicit archive-only request. A gate failure leaves the plan active. If Git fails after archival, preserve files and staging and finish the scoped commit after resolving the cause without rerunning archival. Report archive path, commit hash and message. Never push.
+Include the audit argument whenever audited. Omit it only for unaudited light work. Omit --commit-message only for an explicit archive-only request. A gate failure leaves the plan active. If the scoped commit fails after archival, preserve files and staging and finish the scoped commit after resolving the cause without rerunning archival. Report archive path, commit hash, message and any publication result. Only the completion helper may publish managed plans. For all other plans stop after the local commit.
+
+If publication fails after the commit, report the completed steps and commit hash. Inspect both branches and finish only the outstanding steps after resolving the cause. Never force-push, reset, repeat archival or create a second completion commit.

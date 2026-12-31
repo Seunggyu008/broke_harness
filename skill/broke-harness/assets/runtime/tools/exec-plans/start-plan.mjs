@@ -16,6 +16,7 @@ import {
   validateCoverage,
 } from "../harness/run.mjs";
 import { checkPlanState, writePlanState } from "./plan-state.mjs";
+import { checkPlanBranch, planBranchName, startPlanBranch } from "./plan-branch.mjs";
 
 import { workflow } from '../harness/proof.mjs';
 import { resolveResumeState } from './resume.mjs';
@@ -68,8 +69,12 @@ async function main() {
   const headRevision = await getHeadRevision(repoRoot);
   if (currentStatus === "in-progress") {
     let state = await checkPlanState(repoRoot, relativePath, headRevision, contract, criteria, resumeWip);
+    const marker = readMarker(planText, relativePath, contract, criteria);
+    if (state && state.planBranch !== marker?.planBranch)
+      throw new Error('Plan branch changed since starting. Restore the original start record.');
+    if (!state) await checkPlanBranch(repoRoot, marker?.planBranch);
+    if (marker?.planBranch) console.log(`Plan branch: ${marker.planBranch}. Approved completion will push it and develop-agent to origin.`);
     if (!state || state.headRevision !== headRevision) {
-      const marker = readMarker(planText, relativePath, contract, criteria);
       const base = await checkpointBase(relativePath, headRevision, contract, criteria, marker);
       if (state || resumeWip) {
         if (!base || (state && base !== (state.implementationBase ?? state.headRevision)))
@@ -97,15 +102,19 @@ async function main() {
     "$1in-progress$2",
   );
 
-  const state = await writePlanState(repoRoot, relativePath, headRevision, contract, criteria);
-  const marker = [headRevision, state.executionId, state.startedAt, contractHash(relativePath, contract, criteria)];
+  const planBranch = await startPlanBranch(repoRoot, relativePath, planText, headRevision);
+  const state = await writePlanState(repoRoot, relativePath, headRevision, contract, criteria, undefined, { planBranch });
+  const marker = [headRevision, state.executionId, state.startedAt, contractHash(relativePath, contract, criteria, planBranch)];
+  if (planBranch) marker.push(planBranch);
   await writeFile(absolutePath, updatedText.trimEnd() + "\n\n<!-- broke-start " + marker.join(" ") + " -->\n", "utf8");
   await record(repoRoot, state, { kind: 'started' });
   console.log(`Plan status updated: approved -> in-progress (${relativePath})`);
 }
 
-function contractHash(file, contract, criteria) {
-  const canonical = JSON.stringify([file, contract, criteria], (_, value) =>
+function contractHash(file, contract, criteria, planBranch) {
+  const fields = [file, contract, criteria];
+  if (planBranch) fields.push(planBranch);
+  const canonical = JSON.stringify(fields, (_, value) =>
     value && typeof value === 'object' && !Array.isArray(value)
       ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value);
   return createHash('sha256').update(canonical).digest('hex');
@@ -114,11 +123,12 @@ function contractHash(file, contract, criteria) {
 function readMarker(text, file, contract, criteria) {
   const markers = text.split(/\r?\n/).filter(line => line.startsWith('<!-- broke-start '));
   if (!markers.length) return;
-  const match = markers[0].match(/^<!-- broke-start ([a-f0-9]{40}|[a-f0-9]{64}) ([a-f0-9-]{36}) (\S+) ([a-f0-9]{64}) -->$/);
+  const match = markers[0].match(/^<!-- broke-start ([a-f0-9]{40}|[a-f0-9]{64}) ([a-f0-9-]{36}) (\S+) ([a-f0-9]{64})(?: (\S+))? -->$/);
   if (markers.length !== 1 || !match || !Number.isFinite(Date.parse(match[3])) ||
-      match[4] !== contractHash(file, contract, criteria))
+      match[4] !== contractHash(file, contract, criteria, match[5]) ||
+      (match[5] && match[5] !== planBranchName(file, text)))
     throw new Error('Invalid plan start record or changed contract or acceptance criteria.');
-  return { base: match[1], executionId: match[2], startedAt: match[3] };
+  return { base: match[1], executionId: match[2], startedAt: match[3], planBranch: match[5] };
 }
 
 // Walk the uninterrupted in-progress history. A plan may have been untracked at start.

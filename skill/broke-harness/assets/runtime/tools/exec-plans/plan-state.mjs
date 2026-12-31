@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { assertSafeRepoPath } from '../harness/change-state.mjs';
+import { checkPlanBranch } from './plan-branch.mjs';
 
 function statePath(repoRoot, planPath) {
   const id = createHash("sha256").update(planPath).digest("hex");
@@ -30,6 +31,7 @@ export async function checkPlanState(repoRoot, planPath, headRevision, contract,
   if (state.configurationHash !== undefined && state.configurationHash !== await configurationHash(repoRoot)) {
     throw new Error('Harness configuration changed since starting; reconcile and re-approve the baseline.');
   }
+  await checkPlanBranch(repoRoot, state.planBranch);
   return state;
 }
 
@@ -47,6 +49,7 @@ export async function writePlanState(repoRoot, planPath, headRevision, contract,
     planPath,
     headRevision,
     implementationBase,
+    planBranch: identity?.planBranch,
     harnessContract: contract,
     acceptanceCriteria: criteria,
     startedAt: identity?.startedAt ?? new Date().toISOString(),

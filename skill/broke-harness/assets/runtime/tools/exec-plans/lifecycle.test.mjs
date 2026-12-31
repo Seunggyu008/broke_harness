@@ -547,7 +547,7 @@ async function createFixture(t, contract = CONTRACT) {
     await writeFile(target, content, "utf8");
   };
   for (const file of ["tools/harness/run.mjs", "tools/harness/change-state.mjs", "tools/harness/execution.mjs", "tools/harness/evidence.mjs", "tools/harness/fix-budget.mjs", "tools/harness/proof.mjs", "tools/harness/metrics.mjs",
-    "tools/exec-plans/start-plan.mjs", "tools/exec-plans/resume.mjs", "tools/exec-plans/complete-plan.mjs", "tools/exec-plans/plan-state.mjs"]) {
+    "tools/exec-plans/start-plan.mjs", "tools/exec-plans/resume.mjs", "tools/exec-plans/complete-plan.mjs", "tools/exec-plans/plan-state.mjs", "tools/exec-plans/plan-branch.mjs"]) {
     await mkdir(path.dirname(path.join(repo, file)), { recursive: true });
     await copyFile(path.join(sourceRoot, file), path.join(repo, file));
   }
